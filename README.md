@@ -1,7 +1,7 @@
 # NextResultAI
 
-> **Work in progress.** Only the project skeleton and the local
-> infrastructure exist so far. There are no business features yet, and everything marked
+> **Work in progress.** Only the project skeleton, the local
+> infrastructure and the shared event contracts exist so far. There are no business features yet, and everything marked
 > *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
@@ -13,7 +13,7 @@ event-driven microservices that communicate over Apache Kafka.
 
 | Module | Responsibility | Status |
 | --- | --- | --- |
-| `libs/common-events` | Shared Kafka event contracts | skeleton |
+| `libs/common-events` | Shared Kafka event contracts | in use |
 | `libs/common-web` | Shared web code for the services | planned |
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | skeleton |
 | `services/match-service` | Stores and serves matches and results | planned |

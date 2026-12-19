@@ -46,6 +46,22 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
   example `spring-boot-starter-webmvc`, not `spring-boot-starter-web`.
 - Record significant architecture decisions as a new file in `docs/adr`.
 
+## Event conventions
+
+- All Kafka events live in `libs/common-events`, package `com.nextresultai.events`. This module
+  never depends on Spring. See `docs/adr/0003-event-contracts.md`.
+- Every message is a `MatchEvent` that carries a full `MatchSnapshot`, never only the changes.
+  Create new events with `MatchEvent.create(...)`.
+- Use the topic names from `Topics`. The record key is always the `matchId`.
+- `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
+- `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
+- Read and write event JSON only with `EventJson`, never with another mapper.
+- Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
+  required one, is breaking: increase `MatchEvent.CURRENT_VERSION` and write an ADR.
+- A new enum value breaks old consumers. Update all consumers before a producer sends it.
+- If `MatchEventContractTest` fails, the JSON format changed. Do not edit the files in
+  `src/test/resources/contracts` just to make it pass. Decide first if the change is compatible.
+
 ## Commands
 
 ```bash

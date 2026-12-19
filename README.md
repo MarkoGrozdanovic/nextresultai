@@ -1,7 +1,8 @@
 # NextResultAI
 
-> **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka.
-> No other service uses them yet, and everything marked *planned* below is not built.
+> **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
+> and the match service stores them in PostgreSQL. There is no API or website yet, and everything
+> marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -15,7 +16,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `libs/common-events` | Shared Kafka event contracts | in use |
 | `libs/common-web` | Shared web code for the services | planned |
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
-| `services/match-service` | Stores and serves matches and results | planned |
+| `services/match-service` | Stores and serves matches and results | stores them, API planned |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
 | `services/prediction-service` | Predicts final scores | planned |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
@@ -32,18 +33,16 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 ## Tech stack
 
-**In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, Maven (multi-module),
-Testcontainers, Docker Compose
+**In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
+Maven (multi-module), Testcontainers, Docker Compose
 
-**Running locally, not used by a service yet:** PostgreSQL
-
-**Planned:** Flyway, Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
+**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
 GitHub Actions, Kubernetes with Helm
 
 ## How to build
 
-You need JDK 21 and a running Docker, because the integration tests start Kafka and Redis in
-containers. The Maven Wrapper downloads the right Maven version for you.
+You need JDK 21 and a running Docker, because the integration tests start Kafka, Redis and
+PostgreSQL in containers. The Maven Wrapper downloads the right Maven version for you.
 
 ```bash
 ./mvnw clean verify
@@ -134,3 +133,21 @@ The settings are in `services/ingestion-service/src/main/resources/application.y
 
 At a lower speed matches take longer, so more of them are live at once. Increase the kickoff
 interval as well.
+
+## See the stored matches
+
+The match service reads both topics and keeps the current state of every match in PostgreSQL.
+Start it in a second terminal, after the ingestion service, which creates the topics:
+
+```bash
+./mvnw -pl services/match-service spring-boot:run
+curl http://localhost:8082/actuator/health
+```
+
+Show the matches that are live now:
+
+```bash
+docker compose exec postgres psql -U postgres -d match_db -c \
+  "SELECT id, home_team_id, away_team_id, home_score, away_score, status, clock
+   FROM matches WHERE status IN ('LIVE', 'HALFTIME') ORDER BY kickoff"
+```

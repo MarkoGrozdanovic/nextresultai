@@ -22,6 +22,7 @@
     <modules>
         <module>libs/common-events</module>
         <module>services/ingestion-service</module>
+        <module>services/match-service</module>
     </modules>
 
     <properties>

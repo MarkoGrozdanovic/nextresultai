@@ -16,6 +16,8 @@ Existing:
 - `libs/common-events`: shared Kafka event contracts. Plain jar, no Spring.
 - `services/ingestion-service`: Spring Boot app, port 8081. Polls a data provider and publishes
   changes to Kafka. The default provider is a simulator.
+- `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
+  stores the matches in PostgreSQL. It has no REST API yet.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -23,8 +25,8 @@ Existing:
 Planned, created only when a step asks for them:
 
 - `libs/common-web`
-- `services/`: `match-service`, `odds-service`, `prediction-service`, `ai-insight-service`,
-  `comment-service`, `live-gateway`, `notification-service`, `user-service`, `api-gateway`
+- `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
+  `live-gateway`, `notification-service`, `user-service`, `api-gateway`
 - `frontend/`, `deploy/`
 
 The root `pom.xml` inherits from `spring-boot-starter-parent` and manages internal module
@@ -75,6 +77,17 @@ See `docs/adr/0004-ingestion-change-detection.md`.
 - The service that publishes to a topic creates it with a `NewTopic` bean.
 - All jobs run on one scheduler thread, and only one instance of the service may run.
 - The simulator keeps no state: a match depends only on seed, kickoff time and current time.
+
+## Match service rules
+
+See `docs/adr/0005-match-service-event-consumption.md`.
+
+- `Match` alone decides whether an event is applied: only if its `occurredAt` is newer than the
+  last applied one. There is no table of processed event ids.
+- One event is one transaction. The offset is committed after it, so never turn on auto-commit.
+- Failed events are retried without limit. Unreadable ones are logged and skipped.
+- League and team ids in the database start with the provider, for example `api-football:39`.
+- Change the schema only with a new Flyway migration. Never edit one that was already applied.
 
 ## Commands
 

@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: match-service
+  config:
+    # The .env file in the project root. The working directory is the module when the service is
+    # started with Maven, and the project root when it is started from the IDE.
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:../../.env[.properties]"
+  # The fallback values are the public ones from .env.example, for local development only.
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:15432}/match_db
+    username: ${MATCH_DB_USER:match_user}
+    password: ${MATCH_DB_PASSWORD:match_local}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway creates the tables, Hibernate only checks that the entities match them.
+      ddl-auto: validate
+  kafka:
+    bootstrap-servers: localhost:${KAFKA_PORT:19092}
+    consumer:
+      group-id: match-service
+      # A new consumer group starts with the events that are already in the topics.
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      # Commit the offset of each event after the listener, and so its transaction, has finished.
+      ack-mode: record
+
+server:
+  port: 8082
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

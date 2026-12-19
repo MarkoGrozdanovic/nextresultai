@@ -1,0 +1,29 @@
+{
+  "eventId": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69",
+  "type": "SCORE_CHANGED",
+  "version": 1,
+  "occurredAt": "2026-12-19T16:07:30Z",
+  "source": "api-football",
+  "match": {
+    "matchId": "api-football:1035045",
+    "sport": "FOOTBALL",
+    "league": {
+      "id": "39",
+      "name": "Premier League",
+      "country": "England"
+    },
+    "kickoff": "2026-12-19T15:00:00Z",
+    "home": {
+      "id": "42",
+      "name": "Arsenal"
+    },
+    "away": {
+      "id": "49",
+      "name": "Chelsea"
+    },
+    "homeScore": 2,
+    "awayScore": 1,
+    "status": "LIVE",
+    "clock": "67'"
+  }
+}

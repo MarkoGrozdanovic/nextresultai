@@ -12,9 +12,11 @@ import com.nextresultai.events.MatchEvent;
 import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.MatchSnapshot;
 import com.nextresultai.events.MatchStatus;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class MatchTest {
@@ -99,6 +101,25 @@ class MatchTest {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> match.apply(other))
                 .withMessage("Cannot apply an event of match sim:8 to match sim:7");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SCHEDULED, 3", "LIVE, 4", "HALFTIME, 4"})
+    void becomesStaleWhenTheKickoffIsTooLongAgo(MatchStatus status, int hours) {
+        Match open = new Match(withStatus(scheduled(ID), status), KICKOFF);
+        Instant limit = KICKOFF.plus(Duration.ofHours(hours));
+
+        assertThat(open.isStale(KICKOFF.minusSeconds(60))).isFalse();
+        assertThat(open.isStale(limit)).isFalse();
+        assertThat(open.isStale(limit.plusMillis(1))).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"FINISHED", "POSTPONED", "CANCELLED"})
+    void isNeverStaleWithoutAnOpenEnd(MatchStatus status) {
+        Match closed = new Match(withStatus(scheduled(ID), status), KICKOFF);
+
+        assertThat(closed.isStale(KICKOFF.plus(Duration.ofDays(30)))).isFalse();
     }
 
     private static MatchSnapshot snapshotAfter(MatchEventType type) {

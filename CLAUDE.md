@@ -17,7 +17,7 @@ Existing:
 - `services/ingestion-service`: Spring Boot app, port 8081. Polls a data provider and publishes
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
-  stores the matches in PostgreSQL. It has no REST API yet.
+  stores the matches in PostgreSQL. Offers them over a read-only REST API.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -87,6 +87,9 @@ See `docs/adr/0005-match-service-event-consumption.md`.
 - One event is one transaction. The offset is committed after it, so never turn on auto-commit.
 - Failed events are retried without limit. Unreadable ones are logged and skipped.
 - League and team ids in the database start with the provider, for example `api-football:39`.
+- `Match.isStale` alone decides if a stored status is too old to be true. The API shows such a
+  match as `UNKNOWN` and leaves it out of the live list. See `docs/adr/0006-match-read-api.md`.
+- Controllers read through `MatchQueries` and return response records. Errors are problem details.
 - Change the schema only with a new Flyway migration. Never edit one that was already applied.
 
 ## Commands

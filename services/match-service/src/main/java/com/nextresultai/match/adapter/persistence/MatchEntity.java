@@ -50,7 +50,7 @@ class MatchEntity {
 
     static MatchEntity fromDomain(Match match) {
         MatchSnapshot snapshot = match.snapshot();
-        String prefix = providerPrefix(match.id());
+        String prefix = Match.providerPrefix(match.id());
         MatchEntity entity = new MatchEntity();
         entity.id = match.id();
         entity.sport = snapshot.sport();
@@ -68,7 +68,7 @@ class MatchEntity {
     }
 
     Match toDomain() {
-        int prefixLength = providerPrefix(id).length();
+        int prefixLength = Match.providerPrefix(id).length();
         MatchSnapshot snapshot = new MatchSnapshot(id, sport,
                 new LeagueRef(league.id().substring(prefixLength), league.name(), league.country()),
                 kickoff,
@@ -76,10 +76,5 @@ class MatchEntity {
                 new TeamRef(awayTeam.id().substring(prefixLength), awayTeam.name()),
                 homeScore, awayScore, status, clock);
         return new Match(snapshot, lastEventAt);
-    }
-
-    /** Events carry league and team ids without the provider, but the tables need it. */
-    private static String providerPrefix(String matchId) {
-        return matchId.substring(0, matchId.indexOf(':') + 1);
     }
 }

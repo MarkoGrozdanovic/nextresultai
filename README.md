@@ -1,8 +1,8 @@
 # NextResultAI
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
-> and the match service stores them in PostgreSQL. There is no API or website yet, and everything
-> marked *planned* below is not built.
+> and the match service stores them in PostgreSQL and serves them over a REST API. There is no
+> website yet, and everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -16,7 +16,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `libs/common-events` | Shared Kafka event contracts | in use |
 | `libs/common-web` | Shared web code for the services | planned |
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
-| `services/match-service` | Stores and serves matches and results | stores them, API planned |
+| `services/match-service` | Stores and serves matches and results | in use |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
 | `services/prediction-service` | Predicts final scores | planned |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
@@ -34,7 +34,7 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 ## Tech stack
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
-Maven (multi-module), Testcontainers, Docker Compose
+springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose
 
 **Planned:** Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
 GitHub Actions, Kubernetes with Helm
@@ -144,10 +144,13 @@ Start it in a second terminal, after the ingestion service, which creates the to
 curl http://localhost:8082/actuator/health
 ```
 
-Show the matches that are live now:
+Read them over the REST API, or try it in Swagger UI at <http://localhost:8082/swagger-ui.html>:
 
 ```bash
-docker compose exec postgres psql -U postgres -d match_db -c \
-  "SELECT id, home_team_id, away_team_id, home_score, away_score, status, clock
-   FROM matches WHERE status IN ('LIVE', 'HALFTIME') ORDER BY kickoff"
+curl http://localhost:8082/api/matches/live
+curl "http://localhost:8082/api/matches?sport=FOOTBALL&tz=Europe/Belgrade"
+curl http://localhost:8082/api/matches/sim:1797723360    # use an id from the lists above
 ```
+
+`date`, `sport` and `tz` are optional. The status `UNKNOWN` means that a match should have started
+or ended long ago, but no update arrived.

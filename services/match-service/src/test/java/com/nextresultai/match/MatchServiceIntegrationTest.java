@@ -9,12 +9,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nextresultai.events.EventJson;
 import com.nextresultai.events.MatchEvent;
 import com.nextresultai.events.MatchEventType;
+import com.nextresultai.events.Sport;
 import com.nextresultai.events.Topics;
 import com.nextresultai.match.application.ApplyMatchEvent;
+import com.nextresultai.match.application.port.MatchQueries;
+import com.nextresultai.match.domain.Match;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +39,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -45,6 +53,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Runs the real application against Kafka and PostgreSQL. */
 @SpringBootTest
+@AutoConfigureMockMvc
 @Testcontainers
 class MatchServiceIntegrationTest {
 
@@ -67,6 +76,12 @@ class MatchServiceIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private MatchQueries queries;
 
     @MockitoSpyBean
     private ApplyMatchEvent applyMatchEvent;
@@ -158,6 +173,45 @@ class MatchServiceIntegrationTest {
         assertThat(uncommittedAtEachAttempt).containsExactly(1L, 1L);
         assertThat(rowsBeforeEachAttempt).containsExactly(0, 0);
         assertThat(row(id)).containsEntry("status", "LIVE");
+    }
+
+    @Test
+    void returnsAStoredMatchOverRest() throws Exception {
+        publish(Topics.MATCH_EVENTS, event(
+                MatchEventType.MATCH_FINISHED, KICKOFF.plusSeconds(5400), finished("sim:4", 2, 1)));
+        waitUntilAllOffsetsAreCommitted();
+
+        mvc.perform(get("/api/matches").param("date", "2026-12-19").param("sport", "FOOTBALL"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value("sim:4"))
+                .andExpect(jsonPath("$[0].league.id").value("sim:39"))
+                .andExpect(jsonPath("$[0].home.name").value("Arsenal"))
+                .andExpect(jsonPath("$[0].homeScore").value(2))
+                .andExpect(jsonPath("$[0].status").value("FINISHED"));
+    }
+
+    @Test
+    void queriesFilterByStatusSportAndKickoff() {
+        publish(Topics.MATCH_EVENTS,
+                event(MatchEventType.MATCH_STARTED, KICKOFF, live("sim:5", 0, 0, "1'")));
+        publish(Topics.FIXTURE_EVENTS,
+                event(MatchEventType.MATCH_SCHEDULED, KICKOFF, scheduled("sim:6")));
+        waitUntilAllOffsetsAreCommitted();
+
+        assertThat(queries.findInPlay(null)).extracting(Match::id).containsExactly("sim:5");
+        assertThat(queries.findInPlay(Sport.FOOTBALL)).hasSize(1);
+        assertThat(queries.findInPlay(Sport.BASKETBALL)).isEmpty();
+
+        // The start of the period is included, the end is not.
+        assertThat(queries.findByKickoffBetween(KICKOFF, KICKOFF.plusSeconds(1), null))
+                .extracting(Match::id).containsExactly("sim:5", "sim:6");
+        assertThat(queries.findByKickoffBetween(KICKOFF.minusSeconds(1), KICKOFF, null)).isEmpty();
+        assertThat(queries.findByKickoffBetween(
+                KICKOFF, KICKOFF.plusSeconds(1), Sport.BASKETBALL)).isEmpty();
+
+        assertThat(queries.findById("sim:6")).map(Match::id).contains("sim:6");
+        assertThat(queries.findById("sim:404")).isEmpty();
     }
 
     private void publish(String topic, MatchEvent event) {

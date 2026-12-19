@@ -1,8 +1,7 @@
 # NextResultAI
 
-> **Work in progress.** Only the project skeleton, the local
-> infrastructure and the shared event contracts exist so far. There are no business features yet, and everything marked
-> *planned* below is not built.
+> **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka.
+> No other service uses them yet, and everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -15,7 +14,7 @@ event-driven microservices that communicate over Apache Kafka.
 | --- | --- | --- |
 | `libs/common-events` | Shared Kafka event contracts | in use |
 | `libs/common-web` | Shared web code for the services | planned |
-| `services/ingestion-service` | Fetches match data from external providers and publishes it as events | skeleton |
+| `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
 | `services/match-service` | Stores and serves matches and results | planned |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
 | `services/prediction-service` | Predicts final scores | planned |
@@ -33,29 +32,24 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 ## Tech stack
 
-**In use:** Java 21, Spring Boot 4.2, Maven (multi-module), Docker Compose
+**In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, Maven (multi-module),
+Testcontainers, Docker Compose
 
-**Running locally, not used by a service yet:** Apache Kafka, PostgreSQL, Redis
+**Running locally, not used by a service yet:** PostgreSQL
 
 **Planned:** Flyway, Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
-Testcontainers, GitHub Actions, Kubernetes with Helm
+GitHub Actions, Kubernetes with Helm
 
 ## How to build
 
-You need JDK 21. The Maven Wrapper downloads the right Maven version for you.
+You need JDK 21 and a running Docker, because the integration tests start Kafka and Redis in
+containers. The Maven Wrapper downloads the right Maven version for you.
 
 ```bash
 ./mvnw clean verify
 ```
 
 On Windows, use `mvnw.cmd` instead of `./mvnw`.
-
-To run the ingestion service and check that it is healthy:
-
-```bash
-./mvnw -pl services/ingestion-service spring-boot:run
-curl http://localhost:8081/actuator/health
-```
 
 ## Run locally
 
@@ -98,3 +92,45 @@ docker compose up -d
 
 PostgreSQL users, passwords and databases are created only when its volume is empty, so reset
 the data after you change them in `.env`.
+
+## Watch live match events
+
+The ingestion service simulates football and basketball matches from several leagues. Start the
+local infrastructure first, then the service:
+
+```bash
+./mvnw install -DskipTests    # once, and after changes in libs
+./mvnw -pl services/ingestion-service spring-boot:run
+curl http://localhost:8081/actuator/health
+```
+
+To see the events, open Kafka UI at <http://localhost:18080>, choose **Topics**, then a topic, and
+open the **Messages** tab:
+
+- `match-events`: kickoffs, goals and baskets, halftime, clock updates and final results
+- `fixture-events`: upcoming matches
+
+The message key is the match id, so a search for one id shows the whole life of that match. You
+can also read the events in the terminal:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server kafka:9092 --topic match-events \
+  --formatter-property print.key=true
+```
+
+The settings are in `services/ingestion-service/src/main/resources/application.yml`:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `nextresultai.provider` | `simulator` | Where the match data comes from |
+| `nextresultai.ingestion.live-poll.interval` | `5s` | Pause between two live polls |
+| `nextresultai.ingestion.fixture-sync.days-ahead` | `1` | Days to sync after today |
+| `nextresultai.ingestion.fixture-sync.cron` | every hour | When to sync, in UTC; also runs at startup |
+| `nextresultai.simulator.seed` | `42` | Another seed gives other matches |
+| `nextresultai.simulator.speed` | `60` | 60 means that one real second is one game minute |
+| `nextresultai.simulator.kickoff-interval` | `30s` | Real time between two kickoffs |
+| `nextresultai.simulator.fixture-horizon` | `2h` | How long before kickoff a match is announced |
+
+At a lower speed matches take longer, so more of them are live at once. Increase the kickoff
+interval as well.

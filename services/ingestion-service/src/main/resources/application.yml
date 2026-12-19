@@ -1,6 +1,33 @@
 spring:
   application:
     name: ingestion-service
+  config:
+    # The .env file in the project root. The working directory is the module when the service is
+    # started with Maven, and the project root when it is started from the IDE.
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:../../.env[.properties]"
+  # The fallback values are the public ones from .env.example, for local development only.
+  kafka:
+    bootstrap-servers: localhost:${KAFKA_PORT:19092}
+    admin:
+      # Without Kafka the topics would never be created, so stop at once.
+      fail-fast: true
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        # Fail after 10 seconds instead of minutes: the next poll tries again.
+        max.block.ms: 10000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+  data:
+    redis:
+      host: localhost
+      port: ${REDIS_PORT:16379}
+      password: ${REDIS_PASSWORD:redis_local}
+      timeout: 3s
+      connect-timeout: 3s
 
 server:
   port: 8081
@@ -10,3 +37,20 @@ management:
     web:
       exposure:
         include: health
+
+nextresultai:
+  provider: simulator
+  ingestion:
+    scheduling-enabled: true
+    live-poll:
+      interval: 5s
+    fixture-sync:
+      days-ahead: 1
+      # Every hour, in UTC. It must run more often than the fixture horizon of the simulator.
+      # Once a day is enough for a provider that knows its fixtures days ahead.
+      cron: "0 0 * * * *"
+  simulator:
+    seed: 42
+    speed: 60              # one real second is one game minute
+    kickoff-interval: 30s  # about 3 matches are live at the same time
+    fixture-horizon: 2h    # about 240 upcoming matches

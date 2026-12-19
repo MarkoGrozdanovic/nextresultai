@@ -14,7 +14,8 @@ Odds are information only. Never add betting features or bookmaker links.
 Existing:
 
 - `libs/common-events`: shared Kafka event contracts. Plain jar, no Spring.
-- `services/ingestion-service`: Spring Boot app, port 8081.
+- `services/ingestion-service`: Spring Boot app, port 8081. Polls a data provider and publishes
+  changes to Kafka. The default provider is a simulator.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -55,19 +56,33 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
 - Use the topic names from `Topics`. The record key is always the `matchId`.
 - `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
 - `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
-- Read and write event JSON only with `EventJson`, never with another mapper.
+- Read and write event and snapshot JSON only with `EventJson`, never with another mapper.
 - Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
   required one, is breaking: increase `MatchEvent.CURRENT_VERSION` and write an ADR.
 - A new enum value breaks old consumers. Update all consumers before a producer sends it.
 - If `MatchEventContractTest` fails, the JSON format changed. Do not edit the files in
   `src/test/resources/contracts` just to make it pass. Decide first if the change is compatible.
 
+## Ingestion rules
+
+See `docs/adr/0004-ingestion-change-detection.md`.
+
+- A new data provider implements `SportsDataProvider` in its own `adapter` package and is
+  selected with `nextresultai.provider`.
+- `MatchChangeDetector` alone decides which events are sent. Keep it free of Spring and I/O.
+- Publish first, then save the state in Redis. Events are delivered at least once.
+- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days) and `ingest:live-matches`.
+- The service that publishes to a topic creates it with a `NewTopic` bean.
+- All jobs run on one scheduler thread, and only one instance of the service may run.
+- The simulator keeps no state: a match depends only on seed, kickoff time and current time.
+
 ## Commands
 
 ```bash
-./mvnw clean verify                                      # build and test everything
+./mvnw clean verify                                      # build and test everything, needs Docker
 ./mvnw test                                              # tests only
 ./mvnw -pl services/ingestion-service -am verify         # one module and what it depends on
+./mvnw install -DskipTests                               # before spring-boot:run, after changes in libs
 ./mvnw -pl services/ingestion-service spring-boot:run    # run a service
 ```
 

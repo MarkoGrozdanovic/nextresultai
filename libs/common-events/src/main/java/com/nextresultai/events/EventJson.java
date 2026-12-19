@@ -6,7 +6,7 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Converts events to JSON and back.
+ * Converts events and match snapshots to JSON and back.
  *
  * <p>All services use this class, so the format does not depend on how a service configures its
  * own mapper. Dates are written as ISO-8601 text. Unknown properties are ignored, so a producer
@@ -42,5 +42,27 @@ public final class EventJson {
         // The JSON literal null is read as a null reference.
         Require.present(event, "event");
         return event;
+    }
+
+    /**
+     * Writes a single snapshot as JSON, in the same format as inside an event. Services use it to
+     * store the last known state of a match.
+     */
+    public static String snapshotToJson(MatchSnapshot snapshot) {
+        Require.present(snapshot, "snapshot");
+        return MAPPER.writeValueAsString(snapshot);
+    }
+
+    /**
+     * Reads a snapshot written by {@link #snapshotToJson}.
+     *
+     * @throws IllegalArgumentException if {@code json} is {@code null} or contains no snapshot
+     * @throws JacksonException         if the JSON is malformed or the snapshot is not valid
+     */
+    public static MatchSnapshot snapshotFromJson(String json) {
+        Require.present(json, "json");
+        MatchSnapshot snapshot = MAPPER.readValue(json, MatchSnapshot.class);
+        Require.present(snapshot, "snapshot");
+        return snapshot;
     }
 }

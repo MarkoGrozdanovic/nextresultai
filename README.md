@@ -1,7 +1,8 @@
 # NextResultAI
 
-> **Work in progress.** Only the project skeleton exists so far. There are no business
-> features yet, and everything marked *planned* below is not built.
+> **Work in progress.** Only the project skeleton and the local
+> infrastructure exist so far. There are no business features yet, and everything marked
+> *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -25,17 +26,19 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/user-service` | User profiles and preferences | planned |
 | `services/api-gateway` | Single entry point for the frontend | planned |
 | `frontend` | Web application | planned |
-| `deploy` | Docker Compose, Kubernetes and Helm files | planned |
+| `infra` | Setup files for the local infrastructure | in use |
+| `deploy` | Kubernetes and Helm files | planned |
 
 Architecture decisions are recorded in [docs/adr](docs/adr).
 
 ## Tech stack
 
-**In use:** Java 21, Spring Boot 4.2, Maven (multi-module)
+**In use:** Java 21, Spring Boot 4.2, Maven (multi-module), Docker Compose
 
-**Planned:** Apache Kafka, PostgreSQL with Flyway, Redis, Keycloak, Spring Cloud Gateway,
-Spring AI, React with TypeScript, Docker Compose, Testcontainers, GitHub Actions, Kubernetes
-with Helm
+**Running locally, not used by a service yet:** Apache Kafka, PostgreSQL, Redis
+
+**Planned:** Flyway, Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
+Testcontainers, GitHub Actions, Kubernetes with Helm
 
 ## How to build
 
@@ -53,3 +56,45 @@ To run the ingestion service and check that it is healthy:
 ./mvnw -pl services/ingestion-service spring-boot:run
 curl http://localhost:8081/actuator/health
 ```
+
+## Run locally
+
+You need Docker with Docker Compose. Create your local settings, then start Kafka, Kafka UI,
+PostgreSQL and Redis:
+
+```bash
+cp .env.example .env
+docker compose up -d
+```
+
+Check the health of the containers. All four should show `healthy` after about a minute:
+
+```bash
+docker compose ps
+```
+
+| Tool | Address on your machine | Address for containers |
+| --- | --- | --- |
+| Kafka | `localhost:19092` | `kafka:9092` |
+| Kafka UI | <http://localhost:18080> | `kafka-ui:8080` |
+| PostgreSQL | `localhost:15432` | `postgres:5432` |
+| Redis | `localhost:16379` | `redis:6379` |
+
+Ports, users and passwords are set in `.env`. PostgreSQL has one database and one user per
+service, for example `match_db` with `match_user`.
+
+Stop the containers and keep the data:
+
+```bash
+docker compose down
+```
+
+Reset everything. This **deletes all local Kafka, PostgreSQL and Redis data**:
+
+```bash
+docker compose down -v
+docker compose up -d
+```
+
+PostgreSQL users, passwords and databases are created only when its volume is empty, so reset
+the data after you change them in `.env`.

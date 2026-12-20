@@ -14,7 +14,10 @@ Odds are information only. Never add betting features or bookmaker links.
 Existing:
 
 - `libs/common-events`: shared Kafka event contracts. Plain jar, no Spring.
-- `services/ingestion-service`: Spring Boot app, port 8081.
+- `services/ingestion-service`: Spring Boot app, port 8081. Polls a data provider and publishes
+  changes to Kafka. The default provider is a simulator.
+- `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
+  stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -22,8 +25,8 @@ Existing:
 Planned, created only when a step asks for them:
 
 - `libs/common-web`
-- `services/`: `match-service`, `odds-service`, `prediction-service`, `ai-insight-service`,
-  `comment-service`, `live-gateway`, `notification-service`, `user-service`, `api-gateway`
+- `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
+  `live-gateway`, `notification-service`, `user-service`, `api-gateway`
 - `frontend/`, `deploy/`
 
 The root `pom.xml` inherits from `spring-boot-starter-parent` and manages internal module
@@ -55,19 +58,52 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
 - Use the topic names from `Topics`. The record key is always the `matchId`.
 - `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
 - `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
-- Read and write event JSON only with `EventJson`, never with another mapper.
+- Read and write event and snapshot JSON only with `EventJson`, never with another mapper.
 - Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
   required one, is breaking: increase `MatchEvent.CURRENT_VERSION` and write an ADR.
 - A new enum value breaks old consumers. Update all consumers before a producer sends it.
 - If `MatchEventContractTest` fails, the JSON format changed. Do not edit the files in
   `src/test/resources/contracts` just to make it pass. Decide first if the change is compatible.
 
+## Ingestion rules
+
+See `docs/adr/0004-ingestion-change-detection.md`.
+
+- A new data provider implements `SportsDataProvider` in its own `adapter` package and is
+  selected with `nextresultai.provider`.
+- `MatchChangeDetector` alone decides which events are sent. Keep it free of Spring and I/O.
+- Publish first, then save the state in Redis. Events are delivered at least once.
+- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days) and `ingest:live-matches`.
+- The service that publishes to a topic creates it with a `NewTopic` bean.
+- All jobs run on one scheduler thread, and only one instance of the service may run.
+- The simulator keeps no state: a match depends only on seed, kickoff time and current time.
+
+## Match service rules
+
+See `docs/adr/0005-match-service-event-consumption.md`.
+
+- `Match` alone decides whether an event is applied: only if its `occurredAt` is newer than the
+  last applied one. There is no table of processed event ids.
+- One event is one transaction. The offset is committed after it, so never turn on auto-commit.
+- `TransientFailures` alone decides how a failed event is handled. Transient: retried without
+  limit. Permanent (everything else): 3 retries, then the dead-letter topic `<topic>.DLT`.
+- `CachedMatchQueries` caches stored matches in Redis, never API responses, so `isStale` is checked
+  at every read. Keys start with `match:` and expire after 3 seconds. Evict only after the commit.
+- The service must work without Redis: cache errors are logged, never thrown. See
+  `docs/adr/0007-match-read-cache.md`.
+- League and team ids in the database start with the provider, for example `api-football:39`.
+- `Match.isStale` alone decides if a stored status is too old to be true. The API shows such a
+  match as `UNKNOWN` and leaves it out of the live list. See `docs/adr/0006-match-read-api.md`.
+- Controllers read through `MatchQueries` and return response records. Errors are problem details.
+- Change the schema only with a new Flyway migration. Never edit one that was already applied.
+
 ## Commands
 
 ```bash
-./mvnw clean verify                                      # build and test everything
+./mvnw clean verify                                      # build and test everything, needs Docker
 ./mvnw test                                              # tests only
 ./mvnw -pl services/ingestion-service -am verify         # one module and what it depends on
+./mvnw install -DskipTests                               # before spring-boot:run, after changes in libs
 ./mvnw -pl services/ingestion-service spring-boot:run    # run a service
 ```
 

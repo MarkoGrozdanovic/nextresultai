@@ -69,4 +69,24 @@ class EventJsonTest {
         assertThatIllegalArgumentException().isThrownBy(() -> EventJson.fromJson("null"))
                 .withMessage("event is required");
     }
+
+    @Test
+    void roundTripKeepsSnapshot() {
+        MatchSnapshot live = TestEvents.liveMatch();
+        MatchSnapshot scheduled = TestEvents.scheduledMatch();
+
+        assertThat(EventJson.snapshotFromJson(EventJson.snapshotToJson(live))).isEqualTo(live);
+        assertThat(EventJson.snapshotFromJson(EventJson.snapshotToJson(scheduled)))
+                .isEqualTo(scheduled);
+    }
+
+    @Test
+    void rejectsNullSnapshot() {
+        assertThatIllegalArgumentException().isThrownBy(() -> EventJson.snapshotToJson(null))
+                .withMessage("snapshot is required");
+        assertThatIllegalArgumentException().isThrownBy(() -> EventJson.snapshotFromJson(null))
+                .withMessage("json is required");
+        assertThatIllegalArgumentException().isThrownBy(() -> EventJson.snapshotFromJson("null"))
+                .withMessage("snapshot is required");
+    }
 }

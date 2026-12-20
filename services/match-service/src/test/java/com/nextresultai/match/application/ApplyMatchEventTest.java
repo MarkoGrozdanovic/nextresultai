@@ -22,7 +22,8 @@ class ApplyMatchEventTest {
             event(MatchEventType.MATCH_STARTED, KICKOFF, live(ID, 0, 0, "1'"));
 
     private final RecordingRepository matches = new RecordingRepository();
-    private final ApplyMatchEvent applyMatchEvent = new ApplyMatchEvent(matches);
+    private final List<String> evicted = new ArrayList<>();
+    private final ApplyMatchEvent applyMatchEvent = new ApplyMatchEvent(matches, evicted::add);
 
     @Test
     void storesANewMatch() {
@@ -40,16 +41,18 @@ class ApplyMatchEventTest {
         applyMatchEvent.apply(goal);
 
         assertThat(matches.saved).containsExactly(Match.from(STARTED), Match.from(goal));
+        assertThat(evicted).containsExactly(ID, ID);
     }
 
     @Test
-    void savesNothingForRepeatedAndOlderEvents() {
+    void savesAndEvictsNothingForRepeatedAndOlderEvents() {
         applyMatchEvent.apply(STARTED);
         applyMatchEvent.apply(STARTED);
         applyMatchEvent.apply(event(
                 MatchEventType.MATCH_SCHEDULED, KICKOFF.minusSeconds(60), scheduled(ID)));
 
         assertThat(matches.saved).containsExactly(Match.from(STARTED));
+        assertThat(evicted).containsExactly(ID);
     }
 
     /** Remembers every save, so that a test can see which events were ignored. */

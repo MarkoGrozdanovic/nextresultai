@@ -16,4 +16,12 @@ public final class Topics {
 
     private Topics() {
     }
+
+    /**
+     * Returns the topic for events that a consumer of the given topic could not process, for
+     * example {@code "match-events.DLT"}.
+     */
+    public static String deadLetter(String topic) {
+        return topic + ".DLT";
+    }
 }

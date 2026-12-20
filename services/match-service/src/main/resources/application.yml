@@ -21,8 +21,28 @@ spring:
     problemdetails:
       # Errors of the REST API are RFC 9457 problem details.
       enabled: true
+  data:
+    redis:
+      host: localhost
+      port: ${REDIS_PORT:16379}
+      password: ${REDIS_PASSWORD:redis_local}
+      # Redis is only a cache here. If it does not answer quickly, PostgreSQL does.
+      timeout: 500ms
+      connect-timeout: 500ms
+      repositories:
+        enabled: false
   kafka:
     bootstrap-servers: localhost:${KAFKA_PORT:19092}
+    admin:
+      # Without Kafka the dead-letter topics would never be created, so stop at once.
+      fail-fast: true
+    producer:
+      # Used only for the dead-letter topics.
+      acks: all
+      properties:
+        max.block.ms: 10000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
     consumer:
       group-id: match-service
       # A new consumer group starts with the events that are already in the topics.
@@ -40,3 +60,7 @@ management:
     web:
       exposure:
         include: health
+  health:
+    redis:
+      # The service also works without its cache.
+      enabled: false

@@ -17,7 +17,7 @@ Existing:
 - `services/ingestion-service`: Spring Boot app, port 8081. Polls a data provider and publishes
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
-  stores the matches in PostgreSQL. Offers them over a read-only REST API.
+  stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -85,7 +85,12 @@ See `docs/adr/0005-match-service-event-consumption.md`.
 - `Match` alone decides whether an event is applied: only if its `occurredAt` is newer than the
   last applied one. There is no table of processed event ids.
 - One event is one transaction. The offset is committed after it, so never turn on auto-commit.
-- Failed events are retried without limit. Unreadable ones are logged and skipped.
+- `TransientFailures` alone decides how a failed event is handled. Transient: retried without
+  limit. Permanent (everything else): 3 retries, then the dead-letter topic `<topic>.DLT`.
+- `CachedMatchQueries` caches stored matches in Redis, never API responses, so `isStale` is checked
+  at every read. Keys start with `match:` and expire after 3 seconds. Evict only after the commit.
+- The service must work without Redis: cache errors are logged, never thrown. See
+  `docs/adr/0007-match-read-cache.md`.
 - League and team ids in the database start with the provider, for example `api-football:39`.
 - `Match.isStale` alone decides if a stored status is too old to be true. The API shows such a
   match as `UNKNOWN` and leaves it out of the live list. See `docs/adr/0006-match-read-api.md`.

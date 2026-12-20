@@ -152,5 +152,11 @@ curl "http://localhost:8082/api/matches?sport=FOOTBALL&tz=Europe/Belgrade"
 curl http://localhost:8082/api/matches/sim:1797723360    # use an id from the lists above
 ```
 
+Live matches and single matches are cached in Redis for 3 seconds.
+
 `date`, `sport` and `tz` are optional. The status `UNKNOWN` means that a match should have started
 or ended long ago, but no update arrived.
+
+While the database is down, the service waits and retries, so no event is lost. An event that can
+never be stored, for example because of broken JSON, is moved to `match-events.DLT` or
+`fixture-events.DLT` after a few retries. In Kafka UI, the headers of such a message show the error.

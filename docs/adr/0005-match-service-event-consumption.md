@@ -39,10 +39,24 @@ would add cost without covering another case.
 Each event has its own transaction. The offset is committed after the transaction has succeeded.
 If the service stops between the two, the event is delivered again and then ignored.
 
-A failed event is retried without limit, with pauses of up to 10 seconds. The default of Spring
-Kafka would skip it after a few attempts, for example during a restart of the database. An event
-that cannot be read is logged and skipped, because it would fail forever. A later step will send
-these events to a dead-letter topic.
+### Transient failures wait, permanent ones become dead letters
+
+| Failure | Recognized by | Handling |
+| --- | --- | --- |
+| Transient | No database connection or a lost one, timeouts, locks and deadlocks, and the SQL states `08*`, `40*`, `53*` and `57P*` | Retried without limit, with pauses of up to 10 seconds |
+| Permanent | Everything else: unreadable JSON, invalid values, data that PostgreSQL rejects, bugs | 3 retries in about 4 seconds, then sent to the dead-letter topic |
+
+`TransientFailures` alone makes this decision, and it checks all causes of an exception. While an
+event is retried, its partition waits, so an outage skips nothing.
+
+An unknown failure counts as permanent. Otherwise a bug would block a partition forever. With a
+dead letter, the other matches continue and the event is not lost.
+
+The topics are `match-events.DLT` and `fixture-events.DLT`. A dead letter keeps its key, value and
+headers. Extra headers name the original topic, partition and offset, the consumer group and the
+error. They are kept for 30 days. The offset is committed only after the dead letter is published.
+
+The service creates both topics at startup and does not start without Kafka.
 
 ### Provider prefix for leagues and teams
 
@@ -57,6 +71,9 @@ different teams, so the tables store them with the prefix of the `matchId`, for 
   check of the `eventId`.
 - The order depends on the clock of the producer. If it jumps back, events are ignored until it
   has caught up. With one ingestion instance this is rare.
-- An event that can be read but never stored blocks its partition until somebody fixes the cause.
-  This is visible in the log, and no data is lost.
-- Until there is a dead-letter topic, the log is the only trace of an unreadable event.
+- A dead letter delays its partition by about 4 seconds. If a bug makes every event fail, the
+  service becomes slow, but it loses nothing.
+- Nothing reads the dead-letter topics yet. They must be checked by hand, for example in Kafka UI.
+- Sending a dead letter to its topic again is safe. If a newer event was applied, it is ignored.
+- A transient failure that is not in the list would put events on the dead-letter topic during an
+  outage. It must then be added to `TransientFailures`.

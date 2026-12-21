@@ -1,8 +1,9 @@
 # NextResultAI
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
-> and the match service stores them in PostgreSQL and serves them over a REST API. There is no
-> website yet, and everything marked *planned* below is not built.
+> the match service stores them in PostgreSQL and serves them over a REST API, and the live
+> gateway pushes them over WebSocket. There is no website yet, and everything marked *planned*
+> below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -21,7 +22,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/prediction-service` | Predicts final scores | planned |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
 | `services/comment-service` | User comments on matches | planned |
-| `services/live-gateway` | Pushes live updates to browsers | planned |
+| `services/live-gateway` | Pushes live updates to browsers | in use |
 | `services/notification-service` | User notifications | planned |
 | `services/user-service` | User profiles and preferences | planned |
 | `services/api-gateway` | Single entry point for the frontend | planned |
@@ -34,7 +35,7 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 ## Tech stack
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
-springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose
+WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose
 
 **Planned:** Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
 GitHub Actions, Kubernetes with Helm
@@ -160,3 +161,44 @@ or ended long ago, but no update arrived.
 While the database is down, the service waits and retries, so no event is lost. An event that can
 never be stored, for example because of broken JSON, is moved to `match-events.DLT` or
 `fixture-events.DLT` after a few retries. In Kafka UI, the headers of such a message show the error.
+
+## Receive live updates
+
+The live gateway pushes every message of `match-events` to the connected browsers. Start it in
+another terminal, after the ingestion service, which creates the topic:
+
+```bash
+./mvnw -pl services/live-gateway spring-boot:run
+curl http://localhost:8083/actuator/health
+```
+
+Connect a STOMP client, for example `@stomp/stompjs`, to `ws://localhost:8083/ws` and subscribe:
+
+| Destination | Receives |
+| --- | --- |
+| `/topic/matches/live` | Updates of all live matches |
+| `/topic/matches/{matchId}` | Updates of one match, for example `/topic/matches/sim:1797723360` |
+
+Each update is JSON with the full state to display:
+
+```json
+{
+  "matchId": "sim:1797723360",
+  "type": "SCORE_CHANGED",
+  "sport": "FOOTBALL",
+  "league": "Premier League",
+  "homeTeam": "Arsenal",
+  "awayTeam": "Chelsea",
+  "homeScore": 2,
+  "awayScore": 1,
+  "status": "LIVE",
+  "clock": "67'",
+  "occurredAt": "2026-12-19T16:07:30Z"
+}
+```
+
+There is no replay: load the current state from the match service first, then apply the updates.
+Clients can only subscribe. One that sends a message is disconnected.
+
+Only websites listed in `nextresultai.live-gateway.allowed-origins` may connect. The default is
+`http://localhost:5173`, the Vite dev server. Separate several origins with commas.

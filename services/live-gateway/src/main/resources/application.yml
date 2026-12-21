@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: live-gateway
+  config:
+    # The .env file in the project root. The working directory is the module when the service is
+    # started with Maven, and the project root when it is started from the IDE.
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:../../.env[.properties]"
+  kafka:
+    bootstrap-servers: localhost:${KAFKA_PORT:19092}
+    consumer:
+      # Every instance needs all events for its own browsers, so each one is its own group.
+      group-id: "live-gateway-${random.uuid}"
+      # Old events are not useful for live push.
+      auto-offset-reset: latest
+
+server:
+  port: 8083
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+nextresultai:
+  live-gateway:
+    # Websites that may open a WebSocket connection. The default is the Vite dev server.
+    allowed-origins: http://localhost:5173

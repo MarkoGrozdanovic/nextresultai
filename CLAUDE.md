@@ -18,6 +18,8 @@ Existing:
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
+- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
+  browsers over WebSocket (STOMP). Has no database.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -26,7 +28,7 @@ Planned, created only when a step asks for them:
 
 - `libs/common-web`
 - `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
-  `live-gateway`, `notification-service`, `user-service`, `api-gateway`
+  `notification-service`, `user-service`, `api-gateway`
 - `frontend/`, `deploy/`
 
 The root `pom.xml` inherits from `spring-boot-starter-parent` and manages internal module
@@ -96,6 +98,16 @@ See `docs/adr/0005-match-service-event-consumption.md`.
   match as `UNKNOWN` and leaves it out of the live list. See `docs/adr/0006-match-read-api.md`.
 - Controllers read through `MatchQueries` and return response records. Errors are problem details.
 - Change the schema only with a new Flyway migration. Never edit one that was already applied.
+
+## Live gateway rules
+
+See `docs/adr/0008-live-gateway.md`.
+
+- Every instance has its own consumer group and reads only new events of `match-events`.
+- Live push is best effort: a failed message is logged and skipped. No retries, no dead letters.
+- Browsers may subscribe but never send. `RejectClientMessages` enforces this.
+- Keep `setPreservePublishOrder(true)`, or an old score can arrive after a new one.
+- `LiveMatchUpdate` is the JSON contract with the frontend.
 
 ## Commands
 

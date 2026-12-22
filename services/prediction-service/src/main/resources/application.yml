@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: prediction-service
+  config:
+    # The .env file in the project root. The working directory is the module when the service is
+    # started with Maven, and the project root when it is started from the IDE.
+    import:
+      - "optional:file:./.env[.properties]"
+      - "optional:file:../../.env[.properties]"
+  # The fallback values are the public ones from .env.example, for local development only.
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:15432}/prediction_db
+    username: ${PREDICTION_DB_USER:prediction_user}
+    password: ${PREDICTION_DB_PASSWORD:prediction_local}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway creates the tables, Hibernate only checks that the entities match them.
+      ddl-auto: validate
+  mvc:
+    problemdetails:
+      # Errors of the REST API are RFC 9457 problem details.
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:${KAFKA_PORT:19092}
+    admin:
+      # Without Kafka the dead-letter topics would never be created, so stop at once.
+      fail-fast: true
+    producer:
+      # Used only for the dead-letter topics.
+      acks: all
+      properties:
+        max.block.ms: 10000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      group-id: prediction-service
+      # A new consumer group starts with the events that are already in the topics, so the
+      # ratings learn from every finished match that Kafka still keeps.
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      # Commit the offset of each event after the listener, and so its transaction, has finished.
+      ack-mode: record
+
+server:
+  port: 8084
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

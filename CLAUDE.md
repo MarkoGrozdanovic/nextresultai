@@ -20,6 +20,9 @@ Existing:
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
 - `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
   browsers over WebSocket (STOMP). Has no database.
+- `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
+  rates every team with Elo and stores one prediction per match in PostgreSQL. Offers them over a
+  read-only REST API.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
   match-service and applies the live updates from live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
@@ -29,7 +32,7 @@ Existing:
 Planned, created only when a step asks for them:
 
 - `libs/common-web`
-- `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
+- `services/`: `odds-service`, `ai-insight-service`, `comment-service`,
   `notification-service`, `user-service`, `api-gateway`
 - `deploy/`
 
@@ -100,6 +103,21 @@ See `docs/adr/0005-match-service-event-consumption.md`.
   match as `UNKNOWN` and leaves it out of the live list. See `docs/adr/0006-match-read-api.md`.
 - Controllers read through `MatchQueries` and return response records. Errors are problem details.
 - Change the schema only with a new Flyway migration. Never edit one that was already applied.
+
+## Prediction service rules
+
+See `docs/adr/0010-prediction-model.md`.
+
+- The domain models (`EloRatings`, `FootballModel`, `BasketballModel`) are pure Java: no Spring, no
+  I/O, no state.
+- Every constant of the model is in `ModelParameters`. Change `MODEL_VERSION` with any of them.
+- The first event of a match creates its prediction. Later events never change it.
+- `rating_updates` alone makes the rating update idempotent: one row per finished match, keyed by
+  its id. Lock both team ratings in the order of their ids.
+- Reliability is the same as in the match service: one transaction per event, offset after it,
+  `TransientFailures` decides retries and dead letters. Keep both copies of `TransientFailures` the
+  same until they move to a shared library.
+- Team and league ids start with the provider, as in the match service.
 
 ## Live gateway rules
 

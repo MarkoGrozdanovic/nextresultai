@@ -1,0 +1,128 @@
+package com.nextresultai.prediction.adapter.web;
+
+import com.nextresultai.events.Sport;
+import com.nextresultai.prediction.application.port.PredictionRepository;
+import com.nextresultai.prediction.application.port.RatingRepository;
+import com.nextresultai.prediction.domain.Forecast;
+import com.nextresultai.prediction.domain.Prediction;
+import com.nextresultai.prediction.domain.TeamRating;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.Instant;
+import java.util.List;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Read access to the predictions and the team ratings. */
+@RestController
+@RequestMapping(path = "/api", produces = MediaType.APPLICATION_JSON_VALUE)
+@Tag(name = "Predictions", description = "Predicted results from Elo ratings. Information only.")
+class PredictionController {
+
+    static final int MAX_LIMIT = 100;
+
+    private final PredictionRepository predictions;
+    private final RatingRepository ratings;
+
+    PredictionController(PredictionRepository predictions, RatingRepository ratings) {
+        this.predictions = predictions;
+        this.ratings = ratings;
+    }
+
+    @GetMapping("/predictions/{matchId}")
+    @Operation(summary = "The prediction of one match, made before its kickoff")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(responseCode = "404", description = "Unknown match", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+            schema = @Schema(implementation = ProblemDetail.class)))
+    PredictionResponse prediction(
+            @Parameter(description = "Id with the provider", example = "sim:7")
+            @PathVariable String matchId) {
+        return predictions.findById(matchId)
+                .map(PredictionResponse::from)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "There is no prediction for the match " + matchId));
+    }
+
+    @GetMapping("/ratings")
+    @Operation(summary = "The highest rated teams, best first")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(responseCode = "400", description = "Invalid sport or limit", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+            schema = @Schema(implementation = ProblemDetail.class)))
+    List<RatingResponse> ratings(
+            @Parameter(description = "All sports if missing")
+            @RequestParam(required = false) Sport sport,
+            @Parameter(description = "Number of teams, from 1 to " + MAX_LIMIT)
+            @RequestParam(defaultValue = "20") int limit) {
+        if (limit < 1 || limit > MAX_LIMIT) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "'limit' must be between 1 and " + MAX_LIMIT + ", but was " + limit);
+        }
+        return ratings.findTop(sport, limit).stream().map(RatingResponse::from).toList();
+    }
+
+    /**
+     * A prediction as the API shows it.
+     *
+     * @param ratings ratings of both teams when the prediction was made
+     */
+    record PredictionResponse(
+            String matchId,
+            Sport sport,
+            Probabilities probabilities,
+            ExpectedScore expectedScore,
+            Score mostLikelyScore,
+            Ratings ratings,
+            String modelVersion,
+            Instant createdAt) {
+
+        /** In basketball, {@code draw} is always 0. */
+        record Probabilities(double homeWin, double draw, double awayWin) {
+        }
+
+        /** Average goals or points. */
+        record ExpectedScore(double home, double away) {
+        }
+
+        record Score(int home, int away) {
+        }
+
+        record Ratings(double home, double away) {
+        }
+
+        static PredictionResponse from(Prediction prediction) {
+            Forecast forecast = prediction.forecast();
+            return new PredictionResponse(
+                    prediction.matchId(),
+                    prediction.sport(),
+                    new Probabilities(forecast.homeWin(), forecast.draw(), forecast.awayWin()),
+                    new ExpectedScore(forecast.expectedHomeScore(), forecast.expectedAwayScore()),
+                    new Score(forecast.likelyHomeScore(), forecast.likelyAwayScore()),
+                    new Ratings(prediction.homeRating(), prediction.awayRating()),
+                    prediction.modelVersion(),
+                    prediction.createdAt());
+        }
+    }
+
+    /** A team rating. The id starts with the provider, as in the match service. */
+    record RatingResponse(
+            String teamId, String name, Sport sport, double rating, int matchesPlayed) {
+
+        static RatingResponse from(TeamRating rating) {
+            return new RatingResponse(rating.teamId(), rating.name(), rating.sport(),
+                    rating.rating(), rating.matchesPlayed());
+        }
+    }
+}

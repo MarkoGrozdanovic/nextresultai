@@ -1,8 +1,9 @@
 # NextResultAI
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
-> the match service stores them in PostgreSQL and serves them over a REST API, and the live
-> gateway pushes them over WebSocket. A first website shows today's matches and updates the scores
+> the match service stores them in PostgreSQL and serves them over a REST API, the live
+> gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
+> ratings. A first website shows today's matches and updates the scores
 > live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
@@ -19,7 +20,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
 | `services/match-service` | Stores and serves matches and results | in use |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
-| `services/prediction-service` | Predicts final scores | planned |
+| `services/prediction-service` | Predicts results from Elo ratings | in use, REST API only |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
 | `services/comment-service` | User comments on matches | planned |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
@@ -163,6 +164,44 @@ or ended long ago, but no update arrived.
 While the database is down, the service waits and retries, so no event is lost. An event that can
 never be stored, for example because of broken JSON, is moved to `match-events.DLT` or
 `fixture-events.DLT` after a few retries. In Kafka UI, the headers of such a message show the error.
+
+## See the predictions
+
+The prediction service rates every team with Elo and predicts each match when it first sees it.
+After a finished match, it updates the ratings of both teams, once per match. Start it after the
+ingestion service, which creates the topics:
+
+```bash
+./mvnw -pl services/prediction-service spring-boot:run
+curl http://localhost:8084/actuator/health
+```
+
+Read the predictions and ratings over the REST API, or in Swagger UI at
+<http://localhost:8084/swagger-ui.html>:
+
+```bash
+curl http://localhost:8084/api/predictions/sim:1797723360    # use an id from the match service
+curl "http://localhost:8084/api/ratings?sport=FOOTBALL&limit=10"
+```
+
+A prediction looks like this. In basketball, `draw` is always 0:
+
+```json
+{
+  "matchId": "sim:1797723360",
+  "sport": "FOOTBALL",
+  "probabilities": {"homeWin": 0.46, "draw": 0.26, "awayWin": 0.28},
+  "expectedScore": {"home": 1.49, "away": 1.12},
+  "mostLikelyScore": {"home": 1, "away": 1},
+  "ratings": {"home": 1508.3, "away": 1491.7},
+  "modelVersion": "elo-poisson-v1",
+  "createdAt": "2026-12-19T14:00:00Z"
+}
+```
+
+Every team starts at 1500, so the first predictions are all alike. They differ more after each
+team has played a few matches. The model and its limits are described in
+[ADR 10](docs/adr/0010-prediction-model.md), and all its constants are in `ModelParameters`.
 
 ## Open the website
 

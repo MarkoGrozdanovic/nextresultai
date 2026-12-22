@@ -1,0 +1,1346 @@
+/*
+ * "Floodlit stadium at night": deep navy surfaces, one floodlight green for the brand and live
+ * play, warm amber for basketball. Every color is a variable. There is only this dark theme, and
+ * color-scheme makes the browser draw its controls and scrollbars dark too.
+ * Text colors are checked for WCAG AA (4.5:1) on every surface they appear on.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #0a1120;
+  --surface: #101a2c;
+  --surface-2: #16223a;
+  --surface-3: #1d2b47;
+  --border: #1f2c45;
+  --border-strong: #2c3c5c;
+  --text: #e7edf6;
+  --muted: #93a1b8;
+  /* Only for lines and shapes, never for text: it does not reach 4.5:1. */
+  --faint: #44526d;
+
+  --live: #3df28b;
+  --live-ink: #04230f;
+  --live-soft: rgb(61 242 139 / 12%);
+  --live-glow: rgb(61 242 139 / 45%);
+  --football: #3df28b;
+  --basketball: #ffb547;
+  --basketball-soft: rgb(255 181 71 / 12%);
+  --danger: #ff7a7a;
+  --danger-soft: rgb(255 122 122 / 10%);
+  --focus: #8fd3ff;
+
+  --pitch-line: rgb(170 200 255 / 7%);
+  --floodlight: rgb(120 255 190 / 9%);
+  --card-glow: 0 18px 48px -28px rgb(61 242 139 / 40%);
+  --shimmer: rgb(255 255 255 / 5%);
+
+  --font-display: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+  --font-text: 'Inter Variable', system-ui, sans-serif;
+  --radius: 14px;
+  --radius-small: 8px;
+  --page-padding: 1rem;
+
+  color: var(--text);
+  background: var(--bg);
+  font-family: var(--font-text);
+  font-size: 100%;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --page-padding: 2rem;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button {
+  color: inherit;
+  font: inherit;
+}
+
+abbr {
+  text-decoration: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Header ---------- */
+
+.site-header {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(60% 140% at 12% -40%, var(--floodlight), transparent 70%),
+    radial-gradient(60% 140% at 88% -40%, var(--floodlight), transparent 70%),
+    var(--surface);
+}
+
+/* The faint pitch: a fine grid with the halfway line, the center circle and both boxes. */
+.site-header::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--pitch-line) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, var(--pitch-line) 1px, transparent 1px) 0 0 / 28px 28px;
+  mask-image: linear-gradient(to bottom, black, transparent 95%);
+  pointer-events: none;
+}
+
+.site-header::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--pitch-line);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='none' stroke='black' stroke-width='2'%3E%3Cpath d='M600 0v200'/%3E%3Ccircle cx='600' cy='100' r='70'/%3E%3Cpath d='M0 30h150v140H0M1200 30h-150v140h150M0 70h50v60H0M1200 70h-50v60h50'/%3E%3C/g%3E%3C/svg%3E")
+    center / cover no-repeat;
+  opacity: 1.6;
+  pointer-events: none;
+}
+
+.header-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1rem var(--page-padding) 1.1rem;
+}
+
+.brand-row {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (min-width: 48rem) {
+  .header-inner {
+    padding-block: 1.4rem;
+  }
+
+  .brand-row {
+    flex: 0 1 auto;
+    justify-content: flex-start;
+  }
+}
+
+.brand {
+  display: inline-flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: 2.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.logo {
+  width: 2.1rem;
+  height: 2.1rem;
+  flex: none;
+}
+
+.logo-tile {
+  fill: var(--surface-2);
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.logo-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  opacity: 0.55;
+}
+
+.logo-chevron {
+  fill: none;
+  stroke: var(--live);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.logo-spark {
+  fill: var(--live);
+}
+
+.wordmark {
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 22.5rem) {
+  .wordmark {
+    font-size: 1.4rem;
+  }
+}
+
+.wordmark-ai {
+  margin-left: 0.08em;
+  color: var(--live);
+}
+
+.live-counter {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.live-counter.is-on {
+  border-color: color-mix(in srgb, var(--live) 45%, transparent);
+  background: var(--live-soft);
+  color: var(--live);
+}
+
+.live-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* The state of the live connection. Grey before the first connect, amber after a lost one. */
+.connection {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.connection::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentcolor;
+  content: '';
+}
+
+.connection.is-connecting {
+  color: var(--muted);
+}
+
+.connection.is-connected {
+  color: var(--live);
+}
+
+.connection.is-reconnecting {
+  color: var(--basketball);
+}
+
+/* ---------- Sport filter ---------- */
+
+.sport-filter {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.chip-button {
+  display: inline-flex;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  /* 44 px, the smallest comfortable touch target. */
+  min-height: 2.75rem;
+  padding: 0.3rem 0.85rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+.chip-button:hover {
+  color: var(--text);
+}
+
+.chip-button[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.chip-count {
+  min-width: 1.5rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.chip-button[aria-pressed='true'] .chip-count {
+  background: var(--live-soft);
+  color: var(--live);
+}
+
+.chip-button.sport-basketball[aria-pressed='true'] .chip-count {
+  background: var(--basketball-soft);
+  color: var(--basketball);
+}
+
+/* Phones: three equal parts over the full width. */
+@media (max-width: 29.99rem) {
+  .sport-filter {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    border-radius: 14px;
+  }
+
+  .chip-button {
+    gap: 0.35rem;
+    padding: 0.35rem 0.4rem;
+    border-radius: 10px;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+  }
+
+  .chip-count {
+    min-width: 1.25rem;
+    padding: 0 0.3rem;
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
+}
+
+/* Under 400 px "Basketball 75" does not fit in a third, so the count moves below the name. */
+@media (max-width: 24.99rem) {
+  .chip-button {
+    flex-direction: column;
+    gap: 0.1rem;
+    padding-inline: 0.25rem;
+  }
+}
+
+/* ---------- Page and sections ---------- */
+
+.page {
+  display: grid;
+  gap: 2.25rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem var(--page-padding) 4rem;
+}
+
+.section {
+  min-width: 0;
+}
+
+.section-head {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  margin-bottom: 0.9rem;
+}
+
+.section-head h2 {
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.section-count {
+  color: var(--live);
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.section-date {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ---------- Live dot ---------- */
+
+.live-dot {
+  position: relative;
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 8px var(--live-glow);
+}
+
+.live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--live);
+  animation: pulse 1.8s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+
+/* ---------- Live cards ---------- */
+
+/* Phones: one card per row at full width. From 640 px: as many columns as fit. */
+.live-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.live-grid > * {
+  min-width: 0;
+}
+
+@media (min-width: 40rem) {
+  .live-grid {
+    grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+    gap: 1rem;
+  }
+}
+
+.live-card {
+  --sport: var(--football);
+
+  container-type: inline-size;
+  position: relative;
+  display: grid;
+  gap: 1rem;
+  height: 100%;
+  padding: 0.9rem 1rem 1rem;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background:
+    radial-gradient(90% 60% at 50% 0%, var(--live-soft), transparent 70%),
+    var(--surface);
+  box-shadow: var(--card-glow);
+}
+
+.live-card.sport-basketball {
+  --sport: var(--basketball);
+}
+
+/* A thin bar in the sport color, like the light strip of a scoreboard. */
+.live-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 1.25rem auto;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--sport);
+  opacity: 0.85;
+}
+
+.live-card-top {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sport-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: none;
+}
+
+.sport-icon.football {
+  color: var(--football);
+}
+
+.sport-icon.basketball {
+  color: var(--basketball);
+}
+
+.live-card-league {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-card-clock {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--live);
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.live-card-clock.is-break {
+  color: var(--basketball);
+}
+
+.live-card-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.live-card-side {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.live-card-side .team-name {
+  /* Up to two lines, broken only between words. A longer name ends with an ellipsis. */
+  display: -webkit-box;
+  max-width: 100%;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.live-card-score {
+  padding-top: 0.1rem;
+}
+
+/* A narrow card gives the team names more room and the score a little less. */
+@container (max-width: 22rem) {
+  .live-card-board {
+    gap: 0.25rem;
+  }
+
+  .live-card-side .team-name {
+    font-size: 0.8125rem;
+  }
+
+  .live-card .score-value.big {
+    font-size: 2.6rem;
+  }
+}
+
+/* Phones: the same card, only tighter, so that several fit on one screen. */
+@media (max-width: 39.99rem) {
+  .live-card {
+    gap: 0.65rem;
+    padding: 0.75rem 0.875rem 0.875rem;
+  }
+
+  .live-card .monogram {
+    width: 2.25rem;
+    height: 2.25rem;
+    box-shadow:
+      0 0 0 2px var(--surface),
+      0 0 0 3px var(--border-strong);
+    font-size: 0.95rem;
+  }
+
+  .live-card-side {
+    gap: 0.35rem;
+  }
+
+  /* One line: the slot is a placeholder and should not take much of a small screen. */
+  .live-card .prediction-slot {
+    flex-wrap: nowrap;
+    min-height: 2.25rem;
+    padding: 0.4rem 0.7rem;
+    font-size: 0.6875rem;
+  }
+
+  .live-card .prediction-soon {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.monogram {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  background: var(--team-color);
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 4px var(--border-strong);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.score-value {
+  display: inline-block;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.score-value.big {
+  padding: 0 0.2rem;
+  font-size: 3.1rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.score-value.pending {
+  color: var(--muted);
+}
+
+.prediction-slot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  font-size: 0.75rem;
+}
+
+.prediction-label {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.prediction-label::before {
+  content: '';
+  width: 0.7rem;
+  height: 0.7rem;
+  background: var(--live);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+
+.prediction-label,
+.prediction-soon {
+  white-space: nowrap;
+}
+
+.prediction-soon {
+  color: var(--muted);
+}
+
+/* ---------- Score flash ---------- */
+
+.flash {
+  animation: score-flash 1.8s ease-out;
+}
+
+@keyframes score-flash {
+  0%,
+  25% {
+    background: var(--live-soft);
+    color: var(--live);
+    text-shadow: 0 0 18px var(--live-glow);
+    transform: scale(1.08);
+  }
+
+  100% {
+    background: transparent;
+    transform: scale(1);
+  }
+}
+
+/* ---------- Today: leagues ---------- */
+
+@media (min-width: 64rem) {
+  .today-leagues {
+    columns: 2;
+    column-gap: 1rem;
+  }
+}
+
+.league {
+  --rail: 4.75rem;
+  --row-gap: 1rem;
+  --row-end: 0.9rem;
+
+  container-type: inline-size;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  break-inside: avoid;
+}
+
+.league-toggle {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.league-toggle {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.league:not(.is-open) .league-toggle {
+  border-radius: var(--radius);
+}
+
+.league-toggle:hover {
+  background: var(--surface-2);
+}
+
+.league-toggle:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+
+.league.is-open .league-toggle {
+  border-bottom: 1px solid var(--border);
+}
+
+.league-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.league-country {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.league-count {
+  margin-left: auto;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(-90deg);
+  transition: transform 150ms;
+}
+
+.league.is-open .chevron {
+  transform: none;
+}
+
+.finished-toggle {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  /* Starts where the team names start: rail, gap, team dot and its gap. */
+  padding: 0.55rem var(--row-end) 0.55rem calc(var(--rail) + var(--row-gap) + 0.95rem);
+  border: 0;
+  border-bottom: 1px dashed var(--border);
+  background: none;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.finished-toggle:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.finished-toggle:focus-visible {
+  outline-offset: -2px;
+}
+
+/* ---------- Today: timeline rows ---------- */
+
+.timeline {
+  position: relative;
+}
+
+/* The time rail: a vertical line through all rows. */
+.timeline::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--rail) + 0.25rem);
+  width: 1px;
+  background: var(--border);
+}
+
+/*
+ * Narrow: kickoff or status on the rail, the teams stacked, the score on the right.
+ * Wide: one line, home and away on both sides of the score.
+ */
+.match {
+  position: relative;
+  display: grid;
+  grid-template-areas:
+    'rail home score'
+    'rail away score';
+  grid-template-columns: var(--rail) minmax(0, 1fr) auto;
+  gap: 0.15rem var(--row-gap);
+  align-items: center;
+  min-height: 3.6rem;
+  padding: 0.55rem var(--row-end) 0.55rem 0;
+}
+
+.match + .match {
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+/* The node of the row on the rail. */
+.match::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(var(--rail) + 0.25rem - 3px);
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--faint);
+  border-radius: 50%;
+  background: var(--surface);
+  transform: translateY(-50%);
+}
+
+.match.is-live::before {
+  border-color: var(--live);
+  background: var(--live);
+  box-shadow: 0 0 10px var(--live-glow);
+}
+
+.match.is-halftime::before {
+  border-color: var(--basketball);
+}
+
+.match.is-finished::before {
+  background: var(--faint);
+}
+
+.home {
+  grid-area: home;
+}
+
+.away {
+  grid-area: away;
+}
+
+.has-score .score,
+.no-score .status {
+  grid-area: score;
+  justify-self: end;
+}
+
+.has-score .status,
+.no-score .score {
+  grid-area: rail;
+  justify-self: center;
+}
+
+.team {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+  font-size: 0.9rem;
+}
+
+/* A small dot in the team color, the same color as the monogram on the live card. */
+.team::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--team-color);
+}
+
+.team-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.match .score {
+  font-size: 1.35rem;
+}
+
+.match .score time {
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.match.is-scheduled .score time {
+  color: var(--text);
+}
+
+.score-value {
+  padding: 0 0.25rem;
+}
+
+.match.is-finished .score-value {
+  color: var(--muted);
+}
+
+.match.winner-home .home,
+.match.winner-away .away {
+  font-weight: 650;
+}
+
+.match.winner-home .away,
+.match.winner-away .home {
+  color: var(--muted);
+}
+
+.match.is-postponed .score time,
+.match.is-cancelled .score time {
+  text-decoration: line-through;
+}
+
+@container (min-width: 34rem) {
+  .match {
+    grid-template-areas: 'rail home score away';
+    grid-template-columns: var(--rail) minmax(0, 1fr) 5.5rem minmax(0, 1fr);
+    min-height: 3.1rem;
+  }
+
+  .home {
+    flex-direction: row-reverse;
+  }
+
+  .has-score .score,
+  .no-score .status {
+    justify-self: center;
+  }
+
+  /* Only decoration in the empty middle of an upcoming match, so it is not part of the text. */
+  .is-scheduled .status::before {
+    content: 'vs';
+    color: var(--muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+/* On the rail, a long clock such as "Q4 02:14" wraps instead of overflowing. */
+.has-score .status .chip-live {
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(var(--rail) - 0.3rem);
+  row-gap: 0;
+  padding-inline: 0.2rem;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+/* Phones: a narrower rail leaves more room for the team names. */
+@media (max-width: 39.99rem) {
+  .league {
+    --rail: 3.75rem;
+    --row-gap: 0.75rem;
+    --row-end: 0.75rem;
+  }
+
+  .league-toggle {
+    padding-inline: 0.75rem;
+  }
+
+  .match .score time {
+    font-size: 1.05rem;
+  }
+
+  .match .score {
+    font-size: 1.25rem;
+  }
+}
+
+/* The node on the rail already glows green, so the dot is hidden there, but it keeps its label. */
+.has-score .status .live-dot {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---------- Status chips ---------- */
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 6px;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.chip-live {
+  background: var(--live-soft);
+  color: var(--live);
+}
+
+.chip-break {
+  background: var(--basketball-soft);
+  color: var(--basketball);
+}
+
+.chip-muted {
+  color: var(--muted);
+}
+
+.chip-off {
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.chip-unknown {
+  justify-content: center;
+  width: 1.6rem;
+  min-height: 1.6rem;
+  border: 1px dashed var(--border-strong);
+  color: var(--muted);
+  cursor: help;
+}
+
+/* An invisible frame around the small chip makes the touch target 44 px. */
+.chip-unknown::before {
+  content: '';
+  position: absolute;
+  inset: -0.6rem;
+}
+
+/* The native title shows on hover. Keyboard and touch focus open this one. */
+.chip-unknown:focus-visible::after,
+.chip-unknown:focus::after {
+  content: attr(data-tip);
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.4rem);
+  left: 0;
+  width: max-content;
+  max-width: min(14rem, 70vw);
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: var(--font-text);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-transform: none;
+  white-space: normal;
+}
+
+/* On the right side of a row, the tooltip opens to the left, so it stays on the screen. */
+.no-score .status .chip-unknown:focus::after {
+  right: 0;
+  left: auto;
+}
+
+/* ---------- Empty, error and loading ---------- */
+
+.empty {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 1.25rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+}
+
+.empty-title {
+  font-weight: 650;
+}
+
+.empty-text {
+  margin-top: 0.15rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.empty-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  fill: none;
+  stroke: var(--faint);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.empty-icon .bulbs {
+  stroke: var(--muted);
+  stroke-width: 3.2;
+}
+
+.empty.is-error {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  background: var(--danger-soft);
+}
+
+.empty.is-error .empty-icon .bulbs {
+  stroke: var(--danger);
+}
+
+.banner {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--basketball) 45%, transparent);
+  border-radius: var(--radius-small);
+  background: var(--basketball-soft);
+  font-size: 0.875rem;
+}
+
+.banner::before {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--basketball);
+}
+
+.skeleton {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.skeleton-bar,
+.skeleton-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--surface-2);
+}
+
+.skeleton-bar.title {
+  width: 9rem;
+  height: 1.6rem;
+  margin-top: 0.5rem;
+}
+
+.skeleton-bar.row {
+  height: 3.4rem;
+}
+
+.skeleton-card {
+  height: 13.5rem;
+  border-radius: var(--radius);
+}
+
+@media (max-width: 39.99rem) {
+  .skeleton-card {
+    height: 11rem;
+  }
+}
+
+.skeleton-bar::after,
+.skeleton-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, var(--shimmer) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* ---------- Footer ---------- */
+
+.site-footer {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 var(--page-padding) 2.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+/* ---------- Reduced motion ---------- */
+
+/*
+ * Nothing moves: the dot stops pulsing and the skeleton stops sliding. A changed score still
+ * changes color for a moment, because a color fade is not motion and the change matters.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .live-dot::after,
+  .skeleton-bar::after,
+  .skeleton-card::after {
+    animation: none;
+  }
+
+  .flash {
+    animation-name: score-flash-still;
+  }
+
+  .chevron,
+  .chip-button {
+    transition: none;
+  }
+}
+
+@keyframes score-flash-still {
+  0%,
+  25% {
+    background: var(--live-soft);
+    color: var(--live);
+  }
+
+  100% {
+    background: transparent;
+  }
+}

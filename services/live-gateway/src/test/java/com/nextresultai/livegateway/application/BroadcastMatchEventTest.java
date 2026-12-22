@@ -1,0 +1,38 @@
+package com.nextresultai.livegateway.application;
+
+import static com.nextresultai.livegateway.TestMatchEvents.OCCURRED_AT;
+import static com.nextresultai.livegateway.TestMatchEvents.goal;
+import static com.nextresultai.livegateway.TestMatchEvents.withoutScore;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.nextresultai.events.MatchEventType;
+import com.nextresultai.events.MatchStatus;
+import com.nextresultai.events.Sport;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class BroadcastMatchEventTest {
+
+    private final List<LiveMatchUpdate> published = new ArrayList<>();
+    private final BroadcastMatchEvent broadcastMatchEvent =
+            new BroadcastMatchEvent(published::add);
+
+    @Test
+    void publishesTheStateOfTheMatch() {
+        broadcastMatchEvent.broadcast(goal("sim:7", 2, 1));
+
+        assertThat(published).containsExactly(new LiveMatchUpdate("sim:7",
+                MatchEventType.SCORE_CHANGED, Sport.FOOTBALL, "Premier League",
+                "Arsenal", "Chelsea", 2, 1, MatchStatus.LIVE, "67'", OCCURRED_AT));
+    }
+
+    @Test
+    void keepsAMissingScoreAndClockEmpty() {
+        broadcastMatchEvent.broadcast(withoutScore("sim:7"));
+
+        assertThat(published).containsExactly(new LiveMatchUpdate("sim:7",
+                MatchEventType.STATUS_CHANGED, Sport.FOOTBALL, "Premier League",
+                "Arsenal", "Chelsea", null, null, MatchStatus.POSTPONED, null, OCCURRED_AT));
+    }
+}

@@ -21,7 +21,7 @@ Existing:
 - `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
   browsers over WebSocket (STOMP). Has no database.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
-  match-service. Not part of the Maven build.
+  match-service and applies the live updates from live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -118,14 +118,19 @@ See `docs/adr/0009-frontend.md`.
 - Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards `/api` to
   match-service, so never add CORS settings there for the frontend.
 - The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and
-  `LiveLeagueResponse`. Change both sides in the same step.
+  `LiveLeagueResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate`. Change both
+  sides in the same step.
+- Live updates come over STOMP from `/ws`, which the Vite proxy forwards to live-gateway.
+  `reactionTo` alone decides what an update does: patch the match, load both lists again, or
+  nothing. Load both lists after every connect, because the gateway has no replay.
+- Poll every 30 seconds only while the WebSocket is disconnected.
 - The port 5173 is fixed, because the live gateway accepts only this origin.
 - A null score means "no score yet": show the kickoff, not 0. Show times in the browser's time zone.
 - TypeScript strict mode, no `any`. Function components only, one global CSS file, no UI library.
 - Test with Vitest and React Testing Library, next to the source file. Check what the user sees.
 - Keep TypeScript on 6.0 until `typescript-eslint` supports version 7.
 - Every color is a CSS variable in `index.css`. Green is for the brand and live play, amber for
-  basketball. Self-host fonts with `@fontsource`, never a font CDN.
+  basketball, halftime and a lost connection. Self-host fonts with `@fontsource`, never a font CDN.
 - Lay out rows with container queries. Show generated monograms, never real crests or logos.
 
 ## Commands
@@ -142,7 +147,7 @@ In `frontend/`:
 
 ```bash
 npm install      # once, and after changes in package.json
-npm run dev      # needs match-service on port 8082
+npm run dev      # needs match-service on port 8082 and live-gateway on port 8083
 npm test
 npm run lint
 npm run build    # checks the types too

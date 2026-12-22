@@ -1,6 +1,6 @@
 # 9. Frontend
 
-Date: 2026-12-21
+Date: 2026-12-21, updated 2026-12-22 (WebSocket updates with polling as fallback)
 
 ## Status
 
@@ -33,18 +33,37 @@ the frontend without a JDK.
 
 ### A dev proxy instead of CORS
 
-The Vite dev server forwards `/api` to the match service on port 8082. The browser sees only one
-origin, so the match service needs no CORS settings. The code uses relative URLs, which stay the
+The Vite dev server forwards `/api` to the match service on port 8082, and `/ws` with WebSocket
+upgrade to the live gateway on port 8083. The browser sees only one origin, so the match service
+needs no CORS settings, and the gateway sees the origin it allows. The code uses relative URLs, which stay the
 same when the planned API gateway delivers everything from one address.
 
-### Polling before WebSocket
+### WebSocket updates, with polling as fallback
 
-The page loads its data over REST every 30 seconds. The REST request is needed in any case: the
-gateway has no replay, so the current state must be loaded first and after each reconnect. We build
-and test this part first, and add the WebSocket updates in the next step.
+The page loads both lists over REST, then connects to the live gateway with `@stomp/stompjs` and
+subscribes to `/topic/matches/live`. The gateway has no replay, so the page loads both lists again
+after every connect, the first one and each reconnect. Updates that arrive later are applied to the
+loaded lists:
 
-The next request starts 30 seconds after the last answer, so slow requests never overlap. If a
-refresh fails, the page keeps the old matches and says that they are older.
+- A score, clock or status change is patched into the match with the same id, in both lists. The
+  update carries the full state, so the page never needs an earlier one. The match keeps its React
+  key, so the score flashes as it did with polling.
+- A start or an end changes which matches are live and how they are grouped. The page does not
+  guess this, it loads both lists again from the match service.
+- An update of a match that is not on the page is ignored, for example one of the other sport. So
+  are scheduled, rescheduled and cancelled matches: the update has no kickoff time, and the fixture
+  sync sends many at once. They appear with the next load.
+
+The client reconnects by itself. It waits 1 second after the first failure, doubles the wait after
+each one, and stops at 30 seconds. While there is no connection, the page loads both lists every 30
+seconds, counted from the last answer, so slow requests never overlap. While it is connected, it
+does not poll. The header shows "Connecting…" in grey until the first connect, then "Connected" in
+green or "Reconnecting…" in amber, so a visitor knows if the scores may be old. If a load fails, the
+page keeps the old matches and says that they are older.
+
+We rejected polling alone, which we built first: a score could be 30 seconds old. We rejected
+patching starts and ends into the lists: the page would need the grouping and sorting rules of the
+match service.
 
 ### Visual design
 
@@ -59,10 +78,15 @@ protected by trademark.
 
 ## Consequences
 
-- A score can be about 30 seconds old until the WebSocket updates are added.
+- While connected, a score is as old as the path from Kafka to the browser. Without a connection,
+  it can be about 30 seconds old.
+- A load that answers after an update can bring back a slightly older state, because the match
+  service and the gateway read Kafka independently. The next update of the match corrects it.
+- The type in `src/api/live.ts` is written by hand too and must follow `LiveMatchUpdate`.
 - The TypeScript types in `src/api/matches.ts` are written by hand. A change of `MatchResponse` or
   `LiveLeagueResponse` must be repeated there, and no test finds a difference.
-- The proxy exists only in development. A deployment must send `/api` to the match service itself.
+- The proxy exists only in development. A deployment must send `/api` to the match service itself,
+  and `/ws` to the live gateway.
 - The list of today has no pages. The simulator creates up to 2,880 matches per day, so the page
   gets very long with simulated data.
 - TypeScript stays on version 6.0 until `typescript-eslint` supports version 7.

@@ -2,8 +2,8 @@
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, and the live
-> gateway pushes them over WebSocket. A first website shows today's matches, but does not use the
-> WebSocket yet. Everything marked *planned* below is not built.
+> gateway pushes them over WebSocket. A first website shows today's matches and updates the scores
+> live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -26,7 +26,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/notification-service` | User notifications | planned |
 | `services/user-service` | User profiles and preferences | planned |
 | `services/api-gateway` | Single entry point for the frontend | planned |
-| `frontend` | Web application | in use, without live push |
+| `frontend` | Web application | in use |
 | `infra` | Setup files for the local infrastructure | in use |
 | `deploy` | Kubernetes and Helm files | planned |
 
@@ -167,7 +167,7 @@ never be stored, for example because of broken JSON, is moved to `match-events.D
 ## Open the website
 
 You need Node.js 24.15 or newer (22.22.2 or newer also works for version 22). Start the ingestion
-service and the match service first, then the frontend in another terminal:
+service, the match service and the live gateway first, then the frontend in another terminal:
 
 ```bash
 cd frontend
@@ -176,8 +176,13 @@ npm run dev
 ```
 
 Open <http://localhost:5173>. The page shows the live matches and all matches of today in your time
-zone, and loads them again every 30 seconds. The dev server forwards `/api` to the match service on
-port 8082.
+zone. Scores, clocks and statuses change on screen as the live gateway pushes them. The header shows
+**Connecting…** until the first connect, **Connected** while the page is connected to the gateway,
+and **Reconnecting…** after the connection was lost. Without a connection, the page loads the
+matches every 30 seconds instead, and it reconnects by itself.
+
+The dev server forwards `/api` to the match service on port 8082, and `/ws` to the live gateway on
+port 8083.
 
 | Command | What it does |
 | --- | --- |

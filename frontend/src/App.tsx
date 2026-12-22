@@ -10,7 +10,7 @@ import { useMatches } from './useMatches';
 
 export function App() {
   const [sport, setSport] = useState<Sport>();
-  const { data, failed } = useMatches(sport);
+  const { data, failed, connection } = useMatches(sport);
   const counts = useSportCounts(sport, data?.today);
 
   const liveCount = data?.live.reduce((sum, league) => sum + league.matches.length, 0);
@@ -18,7 +18,13 @@ export function App() {
 
   return (
     <>
-      <Header sport={sport} onSelectSport={setSport} counts={counts} liveCount={liveCount} />
+      <Header
+        sport={sport}
+        onSelectSport={setSport}
+        counts={counts}
+        liveCount={liveCount}
+        connection={connection}
+      />
       <main className="page">
         {failed && <ErrorState hasData={data !== undefined} />}
         {!data && !failed && <LoadingState />}
@@ -30,7 +36,7 @@ export function App() {
         )}
       </main>
       <footer className="site-footer">
-        Scores refresh every 30 seconds. Times are in your time zone.
+        Scores update live. Times are in your time zone.
       </footer>
     </>
   );

@@ -1,43 +1,72 @@
 import { useEffect, useState } from 'react';
-import {
-  fetchDayMatches,
-  fetchLiveMatches,
-  type LeagueMatches,
-  type Match,
-  type Sport,
-} from './api/matches';
+import type { LiveMatchUpdate } from './api/live';
+import { fetchDayMatches, fetchLiveMatches, type Sport } from './api/matches';
+import { patchMatches, reactionTo, type MatchData } from './liveUpdates';
+import { useLiveUpdates, type Connection } from './useLiveUpdates';
 
+/** How long to wait between two loads while there is no live connection. */
 export const REFRESH_INTERVAL_MS = 30_000;
-
-interface MatchData {
-  live: LeagueMatches[];
-  today: Match[];
-}
 
 interface State {
   sport: Sport | undefined;
-  /** The last data that was loaded. It is kept when a later refresh fails. */
+  /** The last data that was loaded, with the live updates since. It is kept when a load fails. */
   data?: MatchData;
   failed: boolean;
+  /** Counts the finished loads, failed ones too. The fallback polling waits after each one. */
+  answers: number;
 }
 
-/** Loads the live matches and today's matches, and refreshes them regularly. */
-export function useMatches(sport: Sport | undefined): { data?: MatchData; failed: boolean } {
-  const [state, setState] = useState<State>({ sport, failed: false });
+interface Result {
+  data?: MatchData;
+  failed: boolean;
+  /** The state of the live gateway connection. Unless it is connected, the matches are polled. */
+  connection: Connection;
+}
+
+/**
+ * Loads the live matches and today's matches, and keeps them current with the live updates. It
+ * loads them again after every connect, because the gateway has no replay, and polls them while the
+ * gateway is not connected.
+ */
+export function useMatches(sport: Sport | undefined): Result {
+  const [state, setState] = useState<State>({ sport, failed: false, answers: 0 });
+  // Changing this number loads both lists again.
+  const [reloads, setReloads] = useState(0);
+  const reload = () => setReloads((count) => count + 1);
+
+  const connection = useLiveUpdates(reload, (update: LiveMatchUpdate) => {
+    switch (reactionTo(update)) {
+      case 'patch':
+        setState((previous) => {
+          const data = previous.data && patchMatches(previous.data, update);
+          return data === previous.data ? previous : { ...previous, data };
+        });
+        break;
+      case 'reload':
+        reload();
+        break;
+      case 'ignore':
+        break;
+    }
+  });
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    let timer: number | undefined;
 
-    async function refresh() {
+    async function load() {
       try {
         const [live, today] = await Promise.all([
           fetchLiveMatches(sport, signal),
           fetchDayMatches({ sport }, signal),
         ]);
         if (!signal.aborted) {
-          setState({ sport, data: { live, today }, failed: false });
+          setState((previous) => ({
+            sport,
+            data: { live, today },
+            failed: false,
+            answers: previous.answers + 1,
+          }));
         }
       } catch (error) {
         if (!signal.aborted) {
@@ -46,22 +75,29 @@ export function useMatches(sport: Sport | undefined): { data?: MatchData; failed
             sport,
             data: previous.sport === sport ? previous.data : undefined,
             failed: true,
+            answers: previous.answers + 1,
           }));
         }
       }
-      // Wait after the answer, so that slow requests never overlap.
-      if (!signal.aborted) {
-        timer = window.setTimeout(refresh, REFRESH_INTERVAL_MS);
-      }
     }
 
-    void refresh();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [sport]);
+    void load();
+    // A newer load replaces this one, so an old answer never overwrites a newer one.
+    return () => controller.abort();
+  }, [sport, reloads]);
+
+  const connected = connection === 'connected';
+  useEffect(() => {
+    if (connected) {
+      return;
+    }
+    // Wait after the answer, so that slow requests never overlap.
+    const timer = window.setTimeout(() => setReloads((count) => count + 1), REFRESH_INTERVAL_MS);
+    return () => window.clearTimeout(timer);
+  }, [connected, state.answers]);
 
   // Right after a filter change, the state still belongs to the previous sport.
-  return state.sport === sport ? state : { failed: false };
+  return state.sport === sport
+    ? { data: state.data, failed: state.failed, connection }
+    : { failed: false, connection };
 }

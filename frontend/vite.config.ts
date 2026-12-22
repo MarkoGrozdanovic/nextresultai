@@ -9,6 +9,8 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': 'http://localhost:8082',
+      // The browser opens the WebSocket on this origin too, which the live gateway allows.
+      '/ws': { target: 'http://localhost:8083', ws: true },
     },
   },
   test: {

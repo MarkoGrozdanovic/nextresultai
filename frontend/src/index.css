@@ -253,6 +253,47 @@ abbr {
   color: var(--live);
 }
 
+.live-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+/* The state of the live connection. Grey before the first connect, amber after a lost one. */
+.connection {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.connection::before {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentcolor;
+  content: '';
+}
+
+.connection.is-connecting {
+  color: var(--muted);
+}
+
+.connection.is-connected {
+  color: var(--live);
+}
+
+.connection.is-reconnecting {
+  color: var(--basketball);
+}
+
 /* ---------- Sport filter ---------- */
 
 .sport-filter {

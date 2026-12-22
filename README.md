@@ -2,8 +2,8 @@
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, and the live
-> gateway pushes them over WebSocket. There is no website yet, and everything marked *planned*
-> below is not built.
+> gateway pushes them over WebSocket. A first website shows today's matches, but does not use the
+> WebSocket yet. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -26,7 +26,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/notification-service` | User notifications | planned |
 | `services/user-service` | User profiles and preferences | planned |
 | `services/api-gateway` | Single entry point for the frontend | planned |
-| `frontend` | Web application | planned |
+| `frontend` | Web application | in use, without live push |
 | `infra` | Setup files for the local infrastructure | in use |
 | `deploy` | Kubernetes and Helm files | planned |
 
@@ -35,10 +35,10 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 ## Tech stack
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
-WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose
+WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose,
+React with TypeScript, Vite, Vitest
 
-**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, React with TypeScript,
-GitHub Actions, Kubernetes with Helm
+**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, GitHub Actions, Kubernetes with Helm
 
 ## How to build
 
@@ -50,6 +50,8 @@ PostgreSQL in containers. The Maven Wrapper downloads the right Maven version fo
 ```
 
 On Windows, use `mvnw.cmd` instead of `./mvnw`.
+
+The frontend is built separately, see [Open the website](#open-the-website).
 
 ## Run locally
 
@@ -161,6 +163,28 @@ or ended long ago, but no update arrived.
 While the database is down, the service waits and retries, so no event is lost. An event that can
 never be stored, for example because of broken JSON, is moved to `match-events.DLT` or
 `fixture-events.DLT` after a few retries. In Kafka UI, the headers of such a message show the error.
+
+## Open the website
+
+You need Node.js 24.15 or newer (22.22.2 or newer also works for version 22). Start the ingestion
+service and the match service first, then the frontend in another terminal:
+
+```bash
+cd frontend
+npm install    # once, and after changes in package.json
+npm run dev
+```
+
+Open <http://localhost:5173>. The page shows the live matches and all matches of today in your time
+zone, and loads them again every 30 seconds. The dev server forwards `/api` to the match service on
+port 8082.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Starts the dev server on port 5173 |
+| `npm test` | Runs the tests once |
+| `npm run lint` | Checks the code with ESLint |
+| `npm run build` | Checks the types and builds the static files into `dist` |
 
 ## Receive live updates
 

@@ -20,6 +20,8 @@ Existing:
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
 - `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
   browsers over WebSocket (STOMP). Has no database.
+- `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
+  match-service. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -29,7 +31,7 @@ Planned, created only when a step asks for them:
 - `libs/common-web`
 - `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
   `notification-service`, `user-service`, `api-gateway`
-- `frontend/`, `deploy/`
+- `deploy/`
 
 The root `pom.xml` inherits from `spring-boot-starter-parent` and manages internal module
 versions. Only runnable services declare `spring-boot-maven-plugin`.
@@ -109,6 +111,23 @@ See `docs/adr/0008-live-gateway.md`.
 - Keep `setPreservePublishOrder(true)`, or an old score can arrive after a new one.
 - `LiveMatchUpdate` is the JSON contract with the frontend.
 
+## Frontend rules
+
+See `docs/adr/0009-frontend.md`.
+
+- Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards `/api` to
+  match-service, so never add CORS settings there for the frontend.
+- The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and
+  `LiveLeagueResponse`. Change both sides in the same step.
+- The port 5173 is fixed, because the live gateway accepts only this origin.
+- A null score means "no score yet": show the kickoff, not 0. Show times in the browser's time zone.
+- TypeScript strict mode, no `any`. Function components only, one global CSS file, no UI library.
+- Test with Vitest and React Testing Library, next to the source file. Check what the user sees.
+- Keep TypeScript on 6.0 until `typescript-eslint` supports version 7.
+- Every color is a CSS variable in `index.css`. Green is for the brand and live play, amber for
+  basketball. Self-host fonts with `@fontsource`, never a font CDN.
+- Lay out rows with container queries. Show generated monograms, never real crests or logos.
+
 ## Commands
 
 ```bash
@@ -117,6 +136,16 @@ See `docs/adr/0008-live-gateway.md`.
 ./mvnw -pl services/ingestion-service -am verify         # one module and what it depends on
 ./mvnw install -DskipTests                               # before spring-boot:run, after changes in libs
 ./mvnw -pl services/ingestion-service spring-boot:run    # run a service
+```
+
+In `frontend/`:
+
+```bash
+npm install      # once, and after changes in package.json
+npm run dev      # needs match-service on port 8082
+npm test
+npm run lint
+npm run build    # checks the types too
 ```
 
 ## Local infrastructure

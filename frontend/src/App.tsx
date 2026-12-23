@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { Sport } from './api/matches';
 import { Header } from './components/Header';
 import { LiveSection } from './components/LiveSection';
@@ -7,14 +7,28 @@ import { TodaySection } from './components/TodaySection';
 import { groupByLeague } from './groupByLeague';
 import { useSportCounts } from './useSportCounts';
 import { useMatches } from './useMatches';
+import { usePredictions } from './usePredictions';
 
 export function App() {
   const [sport, setSport] = useState<Sport>();
-  const { data, failed, connection } = useMatches(sport);
+  const { predictions, receive, refresh, watch } = usePredictions();
+  const { data, failed, connection, loads } = useMatches(sport, receive);
   const counts = useSportCounts(sport, data?.today);
 
-  const liveCount = data?.live.reduce((sum, league) => sum + league.matches.length, 0);
+  const liveMatches = data?.live.flatMap((league) => league.matches);
+  const liveCount = liveMatches?.length;
   const nextMatch = data?.today.find((match) => match.status === 'SCHEDULED');
+
+  // The lists are loaded after every connect and every start of a match, and while polling. Each
+  // time, the live predictions can have a gap too.
+  const refreshPredictions = useEffectEvent(() =>
+    refresh((liveMatches ?? []).map((match) => match.id)),
+  );
+  useEffect(() => {
+    if (loads > 0) {
+      refreshPredictions();
+    }
+  }, [loads]);
 
   return (
     <>
@@ -30,8 +44,12 @@ export function App() {
         {!data && !failed && <LoadingState />}
         {data && (
           <>
-            <LiveSection leagues={data.live} nextMatch={nextMatch} />
-            <TodaySection leagues={groupByLeague(data.today)} />
+            <LiveSection leagues={data.live} nextMatch={nextMatch} predictions={predictions} />
+            <TodaySection
+              leagues={groupByLeague(data.today)}
+              predictions={predictions}
+              onUpcomingVisible={watch}
+            />
           </>
         )}
       </main>

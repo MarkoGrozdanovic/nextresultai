@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { connectLiveUpdates, type LiveMatchUpdate } from './api/live';
+import { connectLiveUpdates, type LiveMatchUpdate, type PredictionEvent } from './api/live';
 
 /**
  * The state of the live connection. It stays "connecting" until the first connect succeeds, so a
@@ -14,6 +14,7 @@ export type Connection = 'connecting' | 'connected' | 'reconnecting';
 export function useLiveUpdates(
   onConnect: () => void,
   onUpdate: (update: LiveMatchUpdate) => void,
+  onPrediction: (event: PredictionEvent) => void,
 ): Connection {
   const [connection, setConnection] = useState<Connection>('connecting');
   const handleConnect = useEffectEvent(() => {
@@ -21,6 +22,7 @@ export function useLiveUpdates(
     onConnect();
   });
   const handleUpdate = useEffectEvent(onUpdate);
+  const handlePrediction = useEffectEvent(onPrediction);
 
   useEffect(
     () =>
@@ -30,6 +32,7 @@ export function useLiveUpdates(
         onDisconnect: () =>
           setConnection((previous) => (previous === 'connecting' ? previous : 'reconnecting')),
         onUpdate: handleUpdate,
+        onPrediction: handlePrediction,
       }),
     [],
   );

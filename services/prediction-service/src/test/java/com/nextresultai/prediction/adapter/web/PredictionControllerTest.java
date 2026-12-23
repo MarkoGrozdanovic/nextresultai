@@ -21,6 +21,9 @@ import com.nextresultai.prediction.domain.TeamRating;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -93,6 +96,56 @@ class PredictionControllerTest {
         mvc.perform(get("/api/predictions/sim:1/timeline"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void returnsTheLatestPredictionOfEachKnownMatchInTheOrderOfTheIds() throws Exception {
+        Prediction upcoming = new Prediction("sim:2", PRE_MATCH.sport(), PRE_MATCH.homeRating(),
+                PRE_MATCH.awayRating(), PRE_MATCH.forecast(), PRE_MATCH.modelVersion(),
+                PRE_MATCH.createdAt());
+        Set<String> ids = Set.of("sim:2", "sim:404", "sim:1");
+        when(predictions.findAll(ids)).thenReturn(List.of(PRE_MATCH, upcoming));
+        when(snapshots.findLatestOfEach(ids)).thenReturn(List.of(GOAL));
+
+        mvc.perform(get("/api/predictions?matchIds=sim:2,sim:404,sim:1,sim:2"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        [
+                          {
+                            "matchId": "sim:2",
+                            "occurredAt": null,
+                            "probabilities": {"homeWin": 0.5, "draw": 0.25, "awayWin": 0.25},
+                            "expectedScore": {"home": 1.75, "away": 0.95},
+                            "mostLikelyScore": {"home": 1, "away": 0}
+                          },
+                          {
+                            "matchId": "sim:1",
+                            "occurredAt": "2026-12-19T15:30:00Z",
+                            "probabilities": {"homeWin": 0.75, "draw": 0.125, "awayWin": 0.125},
+                            "expectedScore": {"home": 2.5, "away": 0.5},
+                            "mostLikelyScore": {"home": 2, "away": 0}
+                          }
+                        ]
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void acceptsAtMostOneHundredIds() throws Exception {
+        mvc.perform(get("/api/predictions").param("matchIds", ids(100)))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/predictions").param("matchIds", ids(101)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail")
+                        .value("'matchIds' must have at most 100 ids, but had 101"));
+        mvc.perform(get("/api/predictions"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("matchIds")));
+    }
+
+    private static String ids(int count) {
+        return IntStream.range(0, count).mapToObj(number -> "sim:" + number)
+                .collect(Collectors.joining(","));
     }
 
     @Test

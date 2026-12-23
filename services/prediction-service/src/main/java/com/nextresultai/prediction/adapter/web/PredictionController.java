@@ -16,7 +16,12 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -34,6 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 class PredictionController {
 
     static final int MAX_LIMIT = 100;
+    static final int MAX_MATCH_IDS = 100;
 
     private final PredictionRepository predictions;
     private final PredictionSnapshotRepository snapshots;
@@ -44,6 +50,35 @@ class PredictionController {
         this.predictions = predictions;
         this.snapshots = snapshots;
         this.ratings = ratings;
+    }
+
+    @GetMapping("/predictions")
+    @Operation(summary = "The latest prediction of several matches, in the order of the ids",
+            description = "The live prediction if there is one, otherwise the pre-match one. "
+                    + "Unknown ids are left out.")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(responseCode = "400", description = "No ids or too many", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+            schema = @Schema(implementation = ProblemDetail.class)))
+    List<LatestPredictionResponse> latestPredictions(
+            @Parameter(description = "Up to " + MAX_MATCH_IDS + " ids, separated by commas",
+                    example = "sim:7,sim:8")
+            @RequestParam List<String> matchIds) {
+        if (matchIds.size() > MAX_MATCH_IDS) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "'matchIds' must have at most "
+                    + MAX_MATCH_IDS + " ids, but had " + matchIds.size());
+        }
+        Set<String> ids = new LinkedHashSet<>(matchIds);
+        Map<String, Prediction> preMatch = predictions.findAll(ids).stream()
+                .collect(Collectors.toMap(Prediction::matchId, Function.identity()));
+        Map<String, PredictionSnapshot> live = snapshots.findLatestOfEach(ids).stream()
+                .collect(Collectors.toMap(PredictionSnapshot::matchId, Function.identity()));
+        return ids.stream()
+                .filter(preMatch::containsKey)
+                .map(id -> live.containsKey(id)
+                        ? LatestPredictionResponse.from(live.get(id))
+                        : LatestPredictionResponse.from(preMatch.get(id)))
+                .toList();
     }
 
     @GetMapping("/predictions/{matchId}")
@@ -177,6 +212,34 @@ class PredictionController {
             return new LivePredictionResponse(snapshot.occurredAt(), snapshot.trigger(),
                     Probabilities.from(forecast), ExpectedScore.from(forecast),
                     Score.from(forecast));
+        }
+    }
+
+    /**
+     * The prediction to show for a match right now.
+     *
+     * @param occurredAt time of the match event behind a live prediction, or {@code null} for the
+     *                   pre-match one
+     */
+    record LatestPredictionResponse(
+            String matchId,
+            Instant occurredAt,
+            Probabilities probabilities,
+            ExpectedScore expectedScore,
+            Score mostLikelyScore) {
+
+        static LatestPredictionResponse from(Prediction preMatch) {
+            return from(preMatch.matchId(), null, preMatch.forecast());
+        }
+
+        static LatestPredictionResponse from(PredictionSnapshot live) {
+            return from(live.matchId(), live.occurredAt(), live.forecast());
+        }
+
+        private static LatestPredictionResponse from(
+                String matchId, Instant occurredAt, Forecast forecast) {
+            return new LatestPredictionResponse(matchId, occurredAt, Probabilities.from(forecast),
+                    ExpectedScore.from(forecast), Score.from(forecast));
         }
     }
 

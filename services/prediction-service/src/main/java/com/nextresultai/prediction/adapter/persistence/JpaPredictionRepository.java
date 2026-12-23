@@ -3,6 +3,8 @@ package com.nextresultai.prediction.adapter.persistence;
 import com.nextresultai.prediction.application.port.PredictionRepository;
 import com.nextresultai.prediction.domain.Prediction;
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
 
@@ -26,5 +28,17 @@ class JpaPredictionRepository implements PredictionRepository {
     public Optional<Prediction> findById(String matchId) {
         return Optional.ofNullable(entityManager.find(PredictionEntity.class, matchId))
                 .map(PredictionEntity::toDomain);
+    }
+
+    @Override
+    public List<Prediction> findAll(Collection<String> matchIds) {
+        return entityManager.createQuery("""
+                        select p from PredictionEntity p
+                        where p.matchId in :matchIds
+                        """, PredictionEntity.class)
+                .setParameter("matchIds", matchIds)
+                .getResultList().stream()
+                .map(PredictionEntity::toDomain)
+                .toList();
     }
 }

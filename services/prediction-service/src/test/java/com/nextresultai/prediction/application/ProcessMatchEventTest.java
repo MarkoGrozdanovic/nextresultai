@@ -28,6 +28,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -180,6 +181,11 @@ class ProcessMatchEventTest {
         @Override
         public Optional<Prediction> findById(String matchId) {
             return Optional.ofNullable(stored.get(matchId));
+        }
+
+        @Override
+        public List<Prediction> findAll(Collection<String> matchIds) {
+            throw new UnsupportedOperationException();
         }
     }
 

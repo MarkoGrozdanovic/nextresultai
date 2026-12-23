@@ -18,13 +18,14 @@ Existing:
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
-- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
-  browsers over WebSocket (STOMP). Has no database.
+- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events and the live
+  predictions from Kafka to browsers over WebSocket (STOMP). Has no database.
 - `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
   rates every team with Elo and stores one pre-match prediction per match in PostgreSQL. Updates it
   live during the match and publishes the changes to Kafka. Offers all over a read-only REST API.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
-  match-service and applies the live updates from live-gateway. Not part of the Maven build.
+  match-service with the predictions from prediction-service, and applies the live updates from
+  live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `docs/adr`: architecture decision records.
@@ -132,24 +133,31 @@ See `docs/adr/0010-prediction-model.md`.
 
 See `docs/adr/0008-live-gateway.md`.
 
-- Every instance has its own consumer group and reads only new events of `match-events`.
+- Every instance has its own consumer group and reads only new events of `match-events` and
+  `prediction-events`.
 - Live push is best effort: a failed message is logged and skipped. No retries, no dead letters.
 - Browsers may subscribe but never send. `RejectClientMessages` enforces this.
 - Keep `setPreservePublishOrder(true)`, or an old score can arrive after a new one.
-- `LiveMatchUpdate` is the JSON contract with the frontend.
+- `LiveMatchUpdate` and `PredictionEvent` are the JSON contracts with the frontend. A `PredictionEvent`
+  is forwarded unchanged.
 
 ## Frontend rules
 
 See `docs/adr/0009-frontend.md`.
 
-- Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards `/api` to
-  match-service, so never add CORS settings there for the frontend.
+- Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards
+  `/api/predictions` to prediction-service and the rest of `/api` to match-service, in this order. So
+  never add CORS settings to a service for the frontend.
 - The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and
-  `LiveLeagueResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate`. Change both
-  sides in the same step.
+  `LiveLeagueResponse`, those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse`, and
+  those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and `PredictionEvent`. Change both sides in
+  the same step.
 - Live updates come over STOMP from `/ws`, which the Vite proxy forwards to live-gateway.
   `reactionTo` alone decides what an update does: patch the match, load both lists again, or
   nothing. Load both lists after every connect, because the gateway has no replay.
+- Predictions are an extra: a failed load shows a skeleton or nothing, never an error. Load those of
+  the live matches after every load of the lists, and those of upcoming matches only when their row
+  is on the screen. `mergePredictions` alone decides which prediction is newer.
 - Poll every 30 seconds only while the WebSocket is disconnected.
 - The port 5173 is fixed, because the live gateway accepts only this origin.
 - A null score means "no score yet": show the kickoff, not 0. Show times in the browser's time zone.
@@ -174,7 +182,7 @@ In `frontend/`:
 
 ```bash
 npm install      # once, and after changes in package.json
-npm run dev      # needs match-service on port 8082 and live-gateway on port 8083
+npm run dev      # needs match-service (8082), live-gateway (8083) and prediction-service (8084)
 npm test
 npm run lint
 npm run build    # checks the types too

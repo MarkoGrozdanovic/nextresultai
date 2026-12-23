@@ -1,13 +1,19 @@
 import { useId, useState } from 'react';
 import type { LeagueMatches } from '../api/matches';
-import { MatchRow } from './MatchRow';
+import type { Predictions } from '../predictions';
+import { MatchRow, type WatchVisible } from './MatchRow';
 import { SportIcon } from './SportIcon';
+
+interface Props extends LeagueMatches {
+  predictions: Predictions;
+  onUpcomingVisible: WatchVisible | undefined;
+}
 
 /**
  * The matches of one league on the timeline. The whole league can be collapsed, and finished
  * matches are hidden at first, because most visitors look for what is on now and next.
  */
-export function LeagueGroup({ league, matches }: LeagueMatches) {
+export function LeagueGroup({ league, matches, predictions, onUpcomingVisible }: Props) {
   const [open, setOpen] = useState(true);
   const [showFinished, setShowFinished] = useState(false);
   const listId = useId();
@@ -52,7 +58,12 @@ export function LeagueGroup({ league, matches }: LeagueMatches) {
           {visible.length > 0 && (
             <ul className="timeline">
               {visible.map((match) => (
-                <MatchRow key={match.id} match={match} />
+                <MatchRow
+                  key={match.id}
+                  match={match}
+                  prediction={predictions.get(match.id)}
+                  onUpcomingVisible={onUpcomingVisible}
+                />
               ))}
             </ul>
           )}

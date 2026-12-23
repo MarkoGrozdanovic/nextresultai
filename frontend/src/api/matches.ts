@@ -1,3 +1,5 @@
+import { getJson } from './http';
+
 /** The JSON of the match service. Keep it equal to MatchResponse and LiveLeagueResponse there. */
 
 export type Sport = 'FOOTBALL' | 'BASKETBALL';
@@ -50,8 +52,6 @@ export interface DayQuery {
   sport?: Sport;
 }
 
-const TIMEOUT_MS = 10_000;
-
 /** Matches of one day in the browser's time zone, sorted by kickoff. */
 export function fetchDayMatches(query: DayQuery, signal?: AbortSignal): Promise<Match[]> {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -61,26 +61,4 @@ export function fetchDayMatches(query: DayQuery, signal?: AbortSignal): Promise<
 /** Matches in play, grouped by league. */
 export function fetchLiveMatches(sport?: Sport, signal?: AbortSignal): Promise<LeagueMatches[]> {
   return getJson('/api/matches/live', { sport }, signal);
-}
-
-async function getJson<T>(
-  path: string,
-  params: Record<string, string | undefined>,
-  signal?: AbortSignal,
-): Promise<T> {
-  const query = new URLSearchParams();
-  for (const [name, value] of Object.entries(params)) {
-    if (value !== undefined) {
-      query.set(name, value);
-    }
-  }
-  const url = query.size > 0 ? `${path}?${query}` : path;
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const response = await fetch(url, {
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  if (!response.ok) {
-    throw new Error(`GET ${path} failed with status ${response.status}`);
-  }
-  return (await response.json()) as T;
 }

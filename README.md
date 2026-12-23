@@ -3,8 +3,8 @@
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, the live
 > gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
-> ratings and updates the prediction during the match. A first website shows today's matches and updates the scores
-> live. Everything marked *planned* below is not built.
+> ratings and updates the prediction during the match. A first website shows today's matches with
+> their predictions and updates both live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -20,7 +20,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
 | `services/match-service` | Stores and serves matches and results | in use |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
-| `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use, not on the website yet |
+| `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
 | `services/comment-service` | User comments on matches | planned |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
@@ -183,6 +183,7 @@ Read the predictions and ratings over the REST API, or in Swagger UI at
 ```bash
 curl http://localhost:8084/api/predictions/sim:1797723360    # use an id from the match service
 curl http://localhost:8084/api/predictions/sim:1797723360/timeline
+curl "http://localhost:8084/api/predictions?matchIds=sim:1797723360,sim:1797723390"
 curl "http://localhost:8084/api/ratings?sport=FOOTBALL&limit=10"
 ```
 
@@ -214,6 +215,9 @@ oldest first. A new one is stored after every score or status change, or when th
 probability by at least 2 percentage points. Each one is also sent to the Kafka topic
 `prediction-events`.
 
+The request with `matchIds` returns the latest prediction of up to 100 matches: the live one if there
+is one, otherwise the one before the match, with `occurredAt` set to `null`. Unknown ids are left out.
+
 Every team starts at 1500, so the first predictions are all alike. They differ more after each
 team has played a few matches. The model and its limits are described in
 [ADR 10](docs/adr/0010-prediction-model.md), and all its constants are in `ModelParameters`.
@@ -221,7 +225,8 @@ team has played a few matches. The model and its limits are described in
 ## Open the website
 
 You need Node.js 24.15 or newer (22.22.2 or newer also works for version 22). Start the ingestion
-service, the match service and the live gateway first, then the frontend in another terminal:
+service, the match service, the prediction service and the live gateway first, then the frontend in
+another terminal:
 
 ```bash
 cd frontend
@@ -235,8 +240,12 @@ zone. Scores, clocks and statuses change on screen as the live gateway pushes th
 and **Reconnecting…** after the connection was lost. Without a connection, the page loads the
 matches every 30 seconds instead, and it reconnects by itself.
 
-The dev server forwards `/api` to the match service on port 8082, and `/ws` to the live gateway on
-port 8083.
+Every live card shows the win probability of both teams, which moves during the match, and the
+expected final score. Upcoming matches show their favorite, for example **MCI 58%**. Without the
+prediction service, the page works as before and only these parts are missing.
+
+The dev server forwards `/api/predictions` to the prediction service on port 8084, the rest of `/api`
+to the match service on port 8082, and `/ws` to the live gateway on port 8083.
 
 | Command | What it does |
 | --- | --- |
@@ -247,8 +256,9 @@ port 8083.
 
 ## Receive live updates
 
-The live gateway pushes every message of `match-events` to the connected browsers. Start it in
-another terminal, after the ingestion service, which creates the topic:
+The live gateway pushes every message of `match-events` and `prediction-events` to the connected
+browsers. Start it in another terminal, after the ingestion service and the prediction service, which
+create the topics:
 
 ```bash
 ./mvnw -pl services/live-gateway spring-boot:run
@@ -261,8 +271,10 @@ Connect a STOMP client, for example `@stomp/stompjs`, to `ws://localhost:8083/ws
 | --- | --- |
 | `/topic/matches/live` | Updates of all live matches |
 | `/topic/matches/{matchId}` | Updates of one match, for example `/topic/matches/sim:1797723360` |
+| `/topic/predictions/live` | Changed predictions of all live matches |
+| `/topic/predictions/{matchId}` | Changed predictions of one match |
 
-Each update is JSON with the full state to display:
+Each match update is JSON with the full state to display:
 
 ```json
 {
@@ -280,7 +292,11 @@ Each update is JSON with the full state to display:
 }
 ```
 
-There is no replay: load the current state from the match service first, then apply the updates.
+A prediction is the unchanged `PredictionEvent` from Kafka, for example with `homeWin`, `draw`,
+`awayWin` and `expectedHomeScore`.
+
+There is no replay: load the current state from the match service and the prediction service first,
+then apply the updates.
 Clients can only subscribe. One that sends a message is disconnected.
 
 Only websites listed in `nextresultai.live-gateway.allowed-origins` may connect. The default is

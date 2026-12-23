@@ -3,12 +3,59 @@ const FILLER_WORDS = new Set(['fc', 'afc', 'cf', 'sc', 'ac', 'bc', 'fk', 'sk', '
 
 /** Two letters for a team monogram: the first letters of two words, or the start of one word. */
 export function initials(name: string): string {
-  const words = name.split(/[\s-]+/).filter((word) => /\p{L}/u.test(word));
-  const meaningful = words.filter((word) => !FILLER_WORDS.has(word.toLowerCase()));
-  const chosen = meaningful.length > 0 ? meaningful : words;
-  const [first = '', second] = chosen;
+  const [first = '', second] = meaningfulWords(name);
   const letters = second ? firstLetter(first) + firstLetter(second) : [...first].slice(0, 2).join('');
   return letters.toUpperCase() || '?';
+}
+
+/**
+ * Codes that fans know, mostly where the rule in `teamCode` gives another one ("MAC" for Manchester
+ * City). The keys are lowercase, without filler words and hyphens, so
+ * AC Milan is "milan".
+ */
+const KNOWN_CODES = new Map([
+  ['manchester united', 'MUN'],
+  ['manchester city', 'MCI'],
+  ['tottenham hotspur', 'TOT'],
+  ['newcastle united', 'NEW'],
+  ['liverpool', 'LIV'],
+  ['barcelona', 'BAR'],
+  ['real madrid', 'RMA'],
+  ['real betis', 'RBE'],
+  ['paris saint germain', 'PSG'],
+  ['aston villa', 'AVL'],
+  ['west ham united', 'WHU'],
+  ['real sociedad', 'RSO'],
+  ['atletico madrid', 'ATM'],
+  ['bayer leverkusen', 'B04'],
+  ['bayern munich', 'FCB'],
+  ['borussia dortmund', 'BVB'],
+  ['inter', 'INT'],
+  ['milan', 'ACM'],
+  ['crvena zvezda', 'CZV'],
+  ['partizan', 'PAR'],
+]);
+
+/**
+ * Three letters for places without room for the name. A known code wins. Otherwise "Arsenal" is
+ * "ARS", "Boston Celtics" is "BOC" and "Los Angeles Lakers" is "LAL".
+ */
+export function teamCode(name: string): string {
+  const words = meaningfulWords(name);
+  const known = KNOWN_CODES.get(words.join(' ').toLowerCase());
+  if (known) {
+    return known;
+  }
+  const lettersPerWord = words.length > 2 ? [1, 1, 1] : words.length === 2 ? [2, 1] : [3];
+  const code = lettersPerWord.map((count, i) => [...(words[i] ?? '')].slice(0, count).join(''));
+  return code.join('').toUpperCase() || '?';
+}
+
+/** The words of the name without the filler words, unless it has only those. */
+function meaningfulWords(name: string): string[] {
+  const words = name.split(/[\s-]+/).filter((word) => /\p{L}/u.test(word));
+  const meaningful = words.filter((word) => !FILLER_WORDS.has(word.toLowerCase()));
+  return meaningful.length > 0 ? meaningful : words;
 }
 
 /** The first letter, also when it is outside the Basic Multilingual Plane. */

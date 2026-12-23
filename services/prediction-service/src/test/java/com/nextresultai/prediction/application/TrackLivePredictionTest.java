@@ -13,6 +13,7 @@ import com.nextresultai.prediction.domain.Prediction;
 import com.nextresultai.prediction.domain.PredictionSnapshot;
 import com.nextresultai.prediction.domain.TeamRating;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -68,6 +69,11 @@ class TrackLivePredictionTest {
         @Override
         public Optional<PredictionSnapshot> findLatest(String matchId) {
             return stored.isEmpty() ? Optional.empty() : Optional.of(stored.getLast());
+        }
+
+        @Override
+        public List<PredictionSnapshot> findLatestOfEach(Collection<String> matchIds) {
+            throw new UnsupportedOperationException();
         }
 
         @Override

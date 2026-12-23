@@ -126,6 +126,10 @@ which one failed.
 
 ### REST API
 
+- `GET /api/predictions?matchIds=a,b,c`: the latest prediction of up to 100 matches, for lists on the
+  website. It is the live one if there is one, otherwise the pre-match one with `occurredAt` null. The
+  order is that of the ids. Unknown ids are left out, because one new match must not break the whole
+  list. More than 100 ids are a 400, which keeps the query and the URL short.
 - `GET /api/predictions/{matchId}`: probabilities, expected score, most likely score, the ratings
   used, the model version and the creation time of the pre-match prediction. `live` holds the latest
   live prediction, or null before the match starts. 404 as a problem detail if the match is unknown.

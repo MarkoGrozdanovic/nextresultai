@@ -4,6 +4,9 @@ import type { Match } from '../api/matches';
 import { testMatch } from '../testMatch';
 import { LeagueGroup } from './LeagueGroup';
 
+// jsdom has no layout, so nothing is ever on the screen.
+const noPredictions = { predictions: new Map(), onUpcomingVisible: undefined };
+
 const league = { id: 'sim:39', name: 'Premier League', country: 'England' };
 
 function match(id: string, home: string, status: Match['status']): Match {
@@ -26,7 +29,7 @@ const matches = [
 ];
 
 test('hides finished matches at first and shows them on request', () => {
-  render(<LeagueGroup league={league} matches={matches} />);
+  render(<LeagueGroup {...noPredictions} league={league} matches={matches} />);
   expect(screen.queryByText('Fulham')).toBeNull();
   expect(screen.getByText('Arsenal')).toBeDefined();
   expect(screen.getByText('Brentford')).toBeDefined();
@@ -41,19 +44,19 @@ test('hides finished matches at first and shows them on request', () => {
 });
 
 test('hides the finished matches again', () => {
-  render(<LeagueGroup league={league} matches={matches} />);
+  render(<LeagueGroup {...noPredictions} league={league} matches={matches} />);
   fireEvent.click(screen.getByRole('button', { name: 'Show 2 finished' }));
   fireEvent.click(screen.getByRole('button', { name: 'Hide finished' }));
   expect(screen.queryByText('Fulham')).toBeNull();
 });
 
 test('offers no button when no match is finished', () => {
-  render(<LeagueGroup league={league} matches={matches.slice(2)} />);
+  render(<LeagueGroup {...noPredictions} league={league} matches={matches.slice(2)} />);
   expect(screen.queryByRole('button', { name: /finished/ })).toBeNull();
 });
 
 test('collapses and opens the whole league', () => {
-  render(<LeagueGroup league={league} matches={matches} />);
+  render(<LeagueGroup {...noPredictions} league={league} matches={matches} />);
   const toggle = screen.getByRole('button', { name: /Premier League/ });
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
 

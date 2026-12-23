@@ -3,6 +3,7 @@ package com.nextresultai.prediction.adapter.persistence;
 import com.nextresultai.prediction.application.port.PredictionSnapshotRepository;
 import com.nextresultai.prediction.domain.PredictionSnapshot;
 import jakarta.persistence.EntityManager;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.stereotype.Repository;
@@ -34,6 +35,22 @@ class JpaPredictionSnapshotRepository implements PredictionSnapshotRepository {
                 .getResultList().stream()
                 .findFirst()
                 .map(PredictionSnapshotEntity::toDomain);
+    }
+
+    /** The unique index on match and time finds each latest row without reading the timelines. */
+    @Override
+    public List<PredictionSnapshot> findLatestOfEach(Collection<String> matchIds) {
+        return entityManager.createQuery("""
+                        select s from PredictionSnapshotEntity s
+                        where s.matchId in :matchIds
+                        and s.occurredAt = (
+                            select max(other.occurredAt) from PredictionSnapshotEntity other
+                            where other.matchId = s.matchId)
+                        """, PredictionSnapshotEntity.class)
+                .setParameter("matchIds", matchIds)
+                .getResultList().stream()
+                .map(PredictionSnapshotEntity::toDomain)
+                .toList();
     }
 
     @Override

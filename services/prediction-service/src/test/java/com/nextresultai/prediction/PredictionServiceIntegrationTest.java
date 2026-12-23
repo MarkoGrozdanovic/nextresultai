@@ -9,7 +9,9 @@ import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -190,6 +192,23 @@ class PredictionServiceIntegrationTest {
                 MatchEventType.MATCH_FINISHED);
         assertThat(events).extracting(PredictionEvent::homeWin)
                 .containsExactlyElementsOf(homeWins);
+    }
+
+    @Test
+    void returnsTheLatestPredictionsOfSeveralMatches() throws Exception {
+        publish(Topics.FIXTURE_EVENTS, scheduled("sim:8"));
+        publish(Topics.MATCH_EVENTS, live(MatchEventType.MATCH_STARTED, "sim:9", 0, 0, 1));
+        publish(Topics.MATCH_EVENTS, live(MatchEventType.SCORE_CHANGED, "sim:9", 1, 0, 30));
+        publish(Topics.MATCH_EVENTS, live(MatchEventType.MATCH_STARTED, "sim:10", 0, 0, 1));
+        waitUntilAllOffsetsAreCommitted();
+
+        mvc.perform(get("/api/predictions").param("matchIds", "sim:8,sim:9,sim:404"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].matchId").value(contains("sim:8", "sim:9")))
+                .andExpect(jsonPath("$[0].occurredAt").value(nullValue()))
+                .andExpect(jsonPath("$[0].probabilities.homeWin").value(homeWin("sim:8")))
+                .andExpect(jsonPath("$[1].occurredAt").isNotEmpty())
+                .andExpect(jsonPath("$[1].expectedScore.home").value(greaterThan(1.0)));
     }
 
     @Test

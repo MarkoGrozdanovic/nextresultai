@@ -1,6 +1,7 @@
 # 9. Frontend
 
-Date: 2026-12-21, updated 2026-12-22 (WebSocket updates with polling as fallback)
+Date: 2026-12-21, updated 2026-12-22 (WebSocket updates with polling as fallback) and
+2026-12-23 (predictions)
 
 ## Status
 
@@ -33,10 +34,12 @@ the frontend without a JDK.
 
 ### A dev proxy instead of CORS
 
-The Vite dev server forwards `/api` to the match service on port 8082, and `/ws` with WebSocket
-upgrade to the live gateway on port 8083. The browser sees only one origin, so the match service
-needs no CORS settings, and the gateway sees the origin it allows. The code uses relative URLs, which stay the
-same when the planned API gateway delivers everything from one address.
+The Vite dev server forwards `/api/predictions` to the prediction service on port 8084, the rest of
+`/api` to the match service on port 8082, and `/ws` with WebSocket upgrade to the live gateway on
+port 8083. The first matching rule wins, so the order matters. The browser sees only one origin, so
+the services need no CORS settings, and the gateway sees the origin it allows. The code uses
+relative URLs, which stay the same when the planned API gateway delivers everything from one
+address.
 
 ### WebSocket updates, with polling as fallback
 
@@ -65,6 +68,28 @@ We rejected polling alone, which we built first: a score could be 30 seconds old
 patching starts and ends into the lists: the page would need the grouping and sorting rules of the
 match service.
 
+### Predictions
+
+A live card shows the chances as a bar in the monogram colors, in whole percentages that always add up
+to 100, and the expected final score. An upcoming match shows its favorite at the end of its row.
+
+- The predictions of the live matches are loaded with one request after every load of the lists. That
+  includes every connect, every start of a match and the fallback polling.
+- The favorites are loaded only for rows on the screen, found with an `IntersectionObserver`. Rows
+  that appear within 100 ms share one request. The list of today can have hundreds of matches, and
+  most visitors never scroll to all of them.
+- Changes arrive on `/topic/predictions/live` and replace the prediction of their match. An answer of
+  the REST API can arrive after a newer event, so the one with the later `occurredAt` wins. A
+  pre-match prediction has none and is always the oldest.
+- A failed request is only logged. The card keeps its skeleton and the row stays without a hint, and
+  the next load or event fills them. The scores are the reason for the visit, so a missing extra must
+  not look like an error.
+- The expected score is rounded. In basketball the page takes the most likely score instead, which is
+  the same number except that it is never a tie.
+
+We rejected putting the predictions into the answer of the match service. It would have to call the
+prediction service for every list, and a failure there would slow down or break the scores.
+
 ### Visual design
 
 The theme is a floodlit stadium at night. Scores and clocks use Barlow Condensed with tabular
@@ -85,8 +110,11 @@ protected by trademark.
 - The type in `src/api/live.ts` is written by hand too and must follow `LiveMatchUpdate`.
 - The TypeScript types in `src/api/matches.ts` are written by hand. A change of `MatchResponse` or
   `LiveLeagueResponse` must be repeated there, and no test finds a difference.
-- The proxy exists only in development. A deployment must send `/api` to the match service itself,
-  and `/ws` to the live gateway.
+- The proxy exists only in development. A deployment must send `/api/predictions` to the prediction
+  service, the rest of `/api` to the match service, and `/ws` to the live gateway.
+- The types in `src/api/predictions.ts` are written by hand and must follow `LatestPredictionResponse`.
+- The score and its prediction arrive separately, so for a moment a card can show a new score with the
+  old chances.
 - The list of today has no pages. The simulator creates up to 2,880 matches per day, so the page
   gets very long with simulated data.
 - TypeScript stays on version 6.0 until `typescript-eslint` supports version 7.

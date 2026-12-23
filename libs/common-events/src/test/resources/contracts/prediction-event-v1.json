@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "matchId": "api-football:1035045",
+  "occurredAt": "2026-12-19T16:07:30Z",
+  "trigger": "SCORE_CHANGED",
+  "homeWin": 0.75,
+  "draw": 0.1875,
+  "awayWin": 0.0625,
+  "expectedHomeScore": 2.5,
+  "expectedAwayScore": 1.25,
+  "likelyHomeScore": 2,
+  "likelyAwayScore": 1
+}

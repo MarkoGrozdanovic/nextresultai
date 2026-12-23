@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { Match } from '../api/matches';
 import { testMatch } from '../testMatch';
+import { testPrediction } from '../testPrediction';
 import { finishedWinner, MatchRow } from './MatchRow';
 
 function rowText(overrides: Partial<Match>): (string | null)[] {
@@ -12,6 +13,18 @@ function rowText(overrides: Partial<Match>): (string | null)[] {
 test('shows the kickoff in local time when there is no score', () => {
   // 19:00 UTC is 20:00 in Belgrade, the time zone of the tests.
   expect(rowText({})).toEqual(['Arsenal', '20:00', 'Chelsea', '']);
+});
+
+test('shows the favorite of an upcoming match at the end of the row', () => {
+  const prediction = testPrediction({ probabilities: { homeWin: 0.2, draw: 0.22, awayWin: 0.58 } });
+  render(<MatchRow match={testMatch()} prediction={prediction} />);
+  expect(screen.getByRole('listitem').lastElementChild?.textContent).toBe('CHE 58%');
+});
+
+test('shows no favorite once the match has started', () => {
+  const match = testMatch({ status: 'LIVE', homeScore: 0, awayScore: 0 });
+  render(<MatchRow match={match} prediction={testPrediction()} />);
+  expect(screen.queryByText(/%/)).toBeNull();
 });
 
 test('shows the score and the clock of a live match', () => {

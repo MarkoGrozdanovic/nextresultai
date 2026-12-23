@@ -2,6 +2,7 @@ package com.nextresultai.ingestion.application;
 
 import com.nextresultai.events.MatchSnapshot;
 import com.nextresultai.ingestion.application.port.MatchStateStore;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -12,6 +13,7 @@ class InMemoryMatchStateStore implements MatchStateStore {
 
     final Map<String, MatchSnapshot> snapshots = new HashMap<>();
     final Set<String> liveMatchIds = new HashSet<>();
+    Instant caughtUpUntil;
 
     @Override
     public Optional<MatchSnapshot> findSnapshot(String matchId) {
@@ -36,5 +38,15 @@ class InMemoryMatchStateStore implements MatchStateStore {
     @Override
     public void removeLiveMatch(String matchId) {
         liveMatchIds.remove(matchId);
+    }
+
+    @Override
+    public Optional<Instant> findCaughtUpUntil() {
+        return Optional.ofNullable(caughtUpUntil);
+    }
+
+    @Override
+    public void saveCaughtUpUntil(Instant time) {
+        caughtUpUntil = time;
     }
 }

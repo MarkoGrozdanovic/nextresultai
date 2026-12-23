@@ -19,7 +19,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Use case: fetch the upcoming matches and publish changes to the fixture list.
  *
- * <p>Matches that have started belong to {@link PollLiveMatches} and are skipped here.
+ * <p>Matches that have started belong to {@link PollLiveMatches} and {@link CatchUpMatches} and are
+ * skipped here.
  */
 public class SyncFixtures {
 
@@ -77,7 +78,7 @@ public class SyncFixtures {
                 upcoming.size(), date, events.size());
     }
 
-    private static boolean hasStarted(MatchSnapshot match) {
+    static boolean hasStarted(MatchSnapshot match) {
         return match.status().isInPlay() || match.status() == MatchStatus.FINISHED;
     }
 }

@@ -4,6 +4,7 @@ import static com.nextresultai.ingestion.TestMatches.ID;
 import static com.nextresultai.ingestion.TestMatches.finished;
 import static com.nextresultai.ingestion.TestMatches.live;
 import static com.nextresultai.ingestion.TestMatches.scheduled;
+import static com.nextresultai.ingestion.TestMatches.withId;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,10 +15,12 @@ import com.nextresultai.events.MatchEvent;
 import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.MatchSnapshot;
 import com.nextresultai.events.Topics;
+import com.nextresultai.ingestion.application.CatchUpMatches;
 import com.nextresultai.ingestion.application.PollLiveMatches;
 import com.nextresultai.ingestion.application.SyncFixtures;
 import com.nextresultai.ingestion.application.port.SportsDataProvider;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -65,6 +68,9 @@ class IngestionIntegrationTest {
     private SyncFixtures syncFixtures;
 
     @Autowired
+    private CatchUpMatches catchUpMatches;
+
+    @Autowired
     private StringRedisTemplate redis;
 
     @BeforeEach
@@ -88,14 +94,12 @@ class IngestionIntegrationTest {
         pollWith();
         assertThat(redis.hasKey("ingest:live-matches")).isFalse();
 
-        assertThat(readAll(Topics.FIXTURE_EVENTS, 3))
-                .allSatisfy(message -> assertThat(message.key()).isEqualTo(ID))
+        assertThat(messagesOf(ID, Topics.FIXTURE_EVENTS, 3))
                 .extracting(message -> EventJson.fromJson(message.value()).type())
                 .containsExactly(MatchEventType.MATCH_SCHEDULED);
 
-        List<ConsumerRecord<String, String>> messages = readAll(Topics.MATCH_EVENTS, 6);
-        assertThat(messages).extracting(ConsumerRecord::key).containsOnly(ID);
-        assertThat(messages).extracting(message -> EventJson.fromJson(message.value()))
+        assertThat(messagesOf(ID, Topics.MATCH_EVENTS, 6))
+                .extracting(message -> EventJson.fromJson(message.value()))
                 .extracting(MatchEvent::type, MatchEvent::match)
                 .containsExactly(
                         tuple(MatchEventType.MATCH_STARTED, live(0, 0, "1'")),
@@ -103,9 +107,41 @@ class IngestionIntegrationTest {
                         tuple(MatchEventType.MATCH_FINISHED, finished(1, 0)));
     }
 
+    @Test
+    void catchesUpOnAMatchThatWasPlayedWhileTheServiceWasOff() {
+        String missedId = "sim:8";
+        when(provider.fetchFixtures(any()))
+                .thenReturn(List.of(withId(missedId, scheduled())), List.of());
+        syncFixtures.run();
+        MatchSnapshot result = withId(missedId, finished(2, 1));
+        when(provider.fetchMatches(any(), any())).thenReturn(List.of(result));
+
+        catchUpMatches.run();
+        catchUpMatches.run();
+
+        assertThat(messagesOf(missedId, Topics.MATCH_EVENTS, 6))
+                .extracting(message -> EventJson.fromJson(message.value()))
+                .extracting(MatchEvent::type, MatchEvent::match)
+                .containsExactly(
+                        tuple(MatchEventType.MATCH_STARTED, result),
+                        tuple(MatchEventType.SCORE_CHANGED, result),
+                        tuple(MatchEventType.MATCH_FINISHED, result));
+        assertThat(Instant.parse(redis.opsForValue().get("ingest:caught-up-until")))
+                .isBetween(Instant.now().minusSeconds(60), Instant.now());
+        assertThat(redis.getExpire("ingest:caught-up-until")).isEqualTo(-1);
+    }
+
     private void pollWith(MatchSnapshot... liveMatches) {
         when(provider.fetchLiveMatches()).thenReturn(List.of(liveMatches));
         pollLiveMatches.run();
+    }
+
+    /** The tests share the topics, so each one looks only at its own match. */
+    private static List<ConsumerRecord<String, String>> messagesOf(
+            String matchId, String topic, int partitions) {
+        return readAll(topic, partitions).stream()
+                .filter(message -> message.key().equals(matchId))
+                .toList();
     }
 
     /** Reads the topic from the start to its current end. */

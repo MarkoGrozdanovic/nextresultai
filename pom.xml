@@ -24,6 +24,7 @@
         <module>services/ingestion-service</module>
         <module>services/match-service</module>
         <module>services/live-gateway</module>
+        <module>services/prediction-service</module>
     </modules>
 
     <properties>

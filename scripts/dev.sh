@@ -1,0 +1,298 @@
+#!/usr/bin/env bash
+#
+# Starts and stops the whole local setup: infrastructure, Java services and frontend.
+# Run it without arguments for the usage. Needs Linux or WSL.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly ROOT
+readonly LOG_DIR="$ROOT/.dev/logs"
+readonly PID_DIR="$ROOT/.dev/pids"
+readonly JAR_DIR="$ROOT/.dev/jars"
+
+readonly INFRA_TIMEOUT=120
+readonly START_TIMEOUT=90
+readonly STOP_TIMEOUT=15
+
+# In start order. They are stopped in reverse order.
+readonly SERVICES=(ingestion-service match-service live-gateway prediction-service frontend)
+readonly -A PORTS=(
+    [ingestion-service]=8081
+    [match-service]=8082
+    [live-gateway]=8083
+    [prediction-service]=8084
+    [frontend]=5173
+)
+
+# --- Output ---------------------------------------------------------------------------------
+
+info() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+fail() {
+    printf 'ERROR: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<USAGE
+Usage: ./scripts/dev.sh <command>
+
+  start           start the infrastructure, build, then start all services and the frontend
+  stop [--all]    stop what this script started; --all also stops the Docker containers
+  status          show what is running
+  logs <name>     follow the log of one service
+  restart <name>  build and restart one service
+
+Names: ${SERVICES[*]}
+USAGE
+}
+
+# --- State of a service ---------------------------------------------------------------------
+
+log_file() { printf '%s/%s.log' "$LOG_DIR" "$1"; }
+pid_file() { printf '%s/%s.pid' "$PID_DIR" "$1"; }
+
+service_dir() {
+    if [[ $1 == frontend ]]; then
+        printf '%s/frontend' "$ROOT"
+    else
+        printf '%s/services/%s' "$ROOT" "$1"
+    fi
+}
+
+# Prints the PID if the process that this script started is still running. After a reboot, the PID
+# can belong to another program, so the working directory must match too.
+running_pid() {
+    local pid
+    [[ -f $(pid_file "$1") ]] || return 1
+    pid="$(<"$(pid_file "$1")")"
+    [[ $pid =~ ^[0-9]+$ ]] || return 1
+    [[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$(service_dir "$1")" ]] || return 1
+    printf '%s' "$pid"
+}
+
+port_in_use() { [[ -n $(ss -ltnH "sport = :${PORTS[$1]}") ]]; }
+
+is_healthy() {
+    local url="http://localhost:${PORTS[$1]}"
+    if [[ $1 == frontend ]]; then
+        curl -fs -m 2 -o /dev/null "$url"
+    else
+        curl -fs -m 2 "$url/actuator/health" 2>/dev/null | grep -q '"status":"UP"'
+    fi
+}
+
+status_of() {
+    if running_pid "$1" >/dev/null; then
+        if is_healthy "$1"; then echo "UP"; else echo "NOT HEALTHY"; fi
+    elif port_in_use "$1"; then
+        if is_healthy "$1"; then echo "UP (not started by dev.sh)"; else echo "PORT IN USE"; fi
+    else
+        echo "STOPPED"
+    fi
+}
+
+require_service() {
+    [[ -n ${1:-} ]] || fail "Name missing. Use one of: ${SERVICES[*]}"
+    [[ -n ${PORTS[$1]:-} ]] || fail "Unknown name '$1'. Use one of: ${SERVICES[*]}"
+}
+
+# --- Infrastructure and build ---------------------------------------------------------------
+
+require_docker() {
+    timeout 15 docker info >/dev/null 2>&1 ||
+        fail "Docker is not reachable. Start Docker Desktop, wait until it is ready, then try again."
+}
+
+start_infrastructure() {
+    step "Starting the infrastructure"
+    require_docker
+    [[ -f $ROOT/.env ]] || fail "No .env file. Create it with: cp .env.example .env"
+    docker compose up -d --wait --wait-timeout "$INFRA_TIMEOUT" || {
+        docker compose ps -a
+        fail "Not all containers are healthy. See: docker compose logs <service>"
+    }
+}
+
+install_frontend_packages() {
+    [[ -d $ROOT/frontend/node_modules ]] && return
+    step "Installing the frontend packages"
+    (cd "$ROOT/frontend" && npm install) || fail "npm install failed."
+}
+
+# --- Start and stop -------------------------------------------------------------------------
+
+# Runs a copy of the jar, because a later build replaces the original while the service runs.
+copy_jar() {
+    local jars
+    jars=("$(service_dir "$1")/target/$1"-*.jar)
+    [[ ${#jars[@]} -eq 1 && -f ${jars[0]} ]] ||
+        fail "Expected exactly one jar of $1 in its target folder. Try: ./mvnw clean install -DskipTests"
+    mkdir -p "$JAR_DIR"
+    cp "${jars[0]}" "$JAR_DIR/$1.jar"
+}
+
+# Starts the process in its own session. It then survives a closed terminal, and its PID is also
+# the id of the process group, so that npm and its child processes can be stopped together.
+launch() {
+    local name=$1 command
+    if [[ $name == frontend ]]; then
+        command=(npm run dev)
+    else
+        copy_jar "$name"
+        command=("${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$JAR_DIR/$name.jar")
+    fi
+    mkdir -p "$LOG_DIR" "$PID_DIR"
+    (cd "$(service_dir "$name")" && exec setsid "${command[@]}") \
+        >"$(log_file "$name")" 2>&1 </dev/null &
+    echo $! >"$(pid_file "$name")"
+}
+
+wait_until_healthy() {
+    local name=$1 reason="was not healthy after $START_TIMEOUT s"
+    local deadline=$((SECONDS + START_TIMEOUT))
+    while ((SECONDS < deadline)); do
+        sleep 1
+        if ! running_pid "$name" >/dev/null; then
+            reason="stopped during startup"
+            break
+        fi
+        if is_healthy "$name"; then
+            info "$name is up on port ${PORTS[$name]}"
+            return
+        fi
+    done
+    printf '\nLast 20 lines of %s:\n' "$(log_file "$name")" >&2
+    tail -n 20 "$(log_file "$name")" >&2
+    # Do not leave a broken process that blocks the port at the next start.
+    stop_service "$name" >&2
+    fail "$name $reason. What started before it is still running."
+}
+
+start_service() {
+    local name=$1
+    if running_pid "$name" >/dev/null; then
+        info "$name is already running, skipped"
+        return
+    fi
+    if port_in_use "$name"; then
+        info "$name skipped: port ${PORTS[$name]} is already in use by a process that dev.sh did not start"
+        return
+    fi
+    info "Starting $name ..."
+    launch "$name"
+    wait_until_healthy "$name"
+}
+
+stop_service() {
+    local name=$1 pid deadline
+    if ! pid="$(running_pid "$name")"; then
+        rm -f "$(pid_file "$name")"
+        info "$name was not started by dev.sh or has already stopped"
+        return
+    fi
+    # A negative PID means the whole process group.
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    deadline=$((SECONDS + STOP_TIMEOUT))
+    while kill -0 -- "-$pid" 2>/dev/null && ((SECONDS < deadline)); do
+        sleep 0.2
+    done
+    if kill -0 -- "-$pid" 2>/dev/null; then
+        kill -KILL -- "-$pid" 2>/dev/null || true
+        info "$name killed after $STOP_TIMEOUT s"
+    else
+        info "$name stopped"
+    fi
+    rm -f "$(pid_file "$name")"
+}
+
+# --- Commands -------------------------------------------------------------------------------
+
+cmd_start() {
+    local name
+    start_infrastructure
+    step "Building"
+    ./mvnw install -DskipTests -q || fail "The build failed."
+    install_frontend_packages
+    step "Starting the services"
+    for name in "${SERVICES[@]}"; do
+        start_service "$name"
+    done
+    cmd_status
+}
+
+cmd_stop() {
+    local i
+    [[ -z ${1:-} || $1 == --all ]] || fail "Unknown option '$1'. Only --all is allowed."
+    step "Stopping the services"
+    for ((i = ${#SERVICES[@]} - 1; i >= 0; i--)); do
+        stop_service "${SERVICES[i]}"
+    done
+    if [[ ${1:-} == --all ]]; then
+        step "Stopping the infrastructure"
+        require_docker
+        docker compose stop
+    fi
+}
+
+cmd_status() {
+    local name kafka_ui_port
+    kafka_ui_port="$(sed -n 's/^KAFKA_UI_PORT=\([0-9]*\).*/\1/p' "$ROOT/.env" 2>/dev/null || true)"
+
+    printf '\n%-20s %-6s %s\n' NAME PORT STATUS
+    for name in "${SERVICES[@]}"; do
+        printf '%-20s %-6s %s\n' "$name" "${PORTS[$name]}" "$(status_of "$name")"
+    done
+    cat <<URLS
+
+Frontend                http://localhost:${PORTS[frontend]}
+Swagger UI, matches     http://localhost:${PORTS[match-service]}/swagger-ui.html
+Swagger UI, predictions http://localhost:${PORTS[prediction-service]}/swagger-ui.html
+Kafka UI                http://localhost:${kafka_ui_port:-18080}
+URLS
+}
+
+cmd_logs() {
+    require_service "${1:-}"
+    [[ -f $(log_file "$1") ]] || fail "No log of $1 yet. Start it first."
+    # -F also follows the new log after a restart.
+    exec tail -n 50 -F "$(log_file "$1")"
+}
+
+cmd_restart() {
+    local name=${1:-}
+    require_service "$name"
+    if ! running_pid "$name" >/dev/null && port_in_use "$name"; then
+        fail "Port ${PORTS[$name]} is used by a process that dev.sh did not start. Stop it yourself first."
+    fi
+    # Build first: if the build fails, the old version keeps running.
+    if [[ $name == frontend ]]; then
+        install_frontend_packages
+    else
+        step "Building $name"
+        ./mvnw -pl "services/$name" -am install -DskipTests -q ||
+            fail "The build failed. $name was not restarted."
+    fi
+    step "Restarting $name"
+    stop_service "$name"
+    start_service "$name"
+}
+
+main() {
+    cd "$ROOT"
+    case "${1:-}" in
+        start) cmd_start ;;
+        stop) cmd_stop "${2:-}" ;;
+        status) cmd_status ;;
+        logs) cmd_logs "${2:-}" ;;
+        restart) cmd_restart "${2:-}" ;;
+        help | -h | --help) usage ;;
+        *)
+            usage >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

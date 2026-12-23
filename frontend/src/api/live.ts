@@ -1,4 +1,4 @@
-import { Client, ReconnectionTimeMode } from '@stomp/stompjs';
+import { Client, ReconnectionTimeMode, type messageCallbackType } from '@stomp/stompjs';
 import type { MatchStatus, Sport } from './matches';
 
 /** The JSON of the live gateway. Keep it equal to LiveMatchUpdate there. */
@@ -30,14 +30,32 @@ export interface LiveMatchUpdate {
   occurredAt: string;
 }
 
+/** A changed live prediction. Keep it equal to PredictionEvent in libs/common-events. */
+export interface PredictionEvent {
+  version: number;
+  matchId: string;
+  /** ISO 8601 in UTC. */
+  occurredAt: string;
+  trigger: MatchEventType;
+  homeWin: number;
+  draw: number;
+  awayWin: number;
+  expectedHomeScore: number;
+  expectedAwayScore: number;
+  likelyHomeScore: number;
+  likelyAwayScore: number;
+}
+
 export interface LiveListener {
   /** Called after every connect, the first one and each reconnect. */
   onConnect: () => void;
   onDisconnect: () => void;
   onUpdate: (update: LiveMatchUpdate) => void;
+  onPrediction: (event: PredictionEvent) => void;
 }
 
 const LIVE_MATCHES = '/topic/matches/live';
+const LIVE_PREDICTIONS = '/topic/predictions/live';
 const FIRST_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
@@ -53,17 +71,8 @@ export function connectLiveUpdates(listener: LiveListener): () => void {
     maxReconnectDelay: MAX_RECONNECT_DELAY_MS,
     reconnectTimeMode: ReconnectionTimeMode.EXPONENTIAL,
     onConnect: () => {
-      client.subscribe(LIVE_MATCHES, (message) => {
-        let update: LiveMatchUpdate;
-        try {
-          update = JSON.parse(message.body) as LiveMatchUpdate;
-        } catch (error) {
-          // Live push is best effort: the next update of the match carries the full state again.
-          console.error('Skipped a live update that is not valid JSON', error);
-          return;
-        }
-        listener.onUpdate(update);
-      });
+      client.subscribe(LIVE_MATCHES, jsonHandler(listener.onUpdate));
+      client.subscribe(LIVE_PREDICTIONS, jsonHandler(listener.onPrediction));
       listener.onConnect();
     },
     // Called for every closed or failed connection, also while reconnecting.
@@ -71,4 +80,18 @@ export function connectLiveUpdates(listener: LiveListener): () => void {
   });
   client.activate();
   return () => void client.deactivate();
+}
+
+function jsonHandler<T>(handle: (content: T) => void): messageCallbackType {
+  return (message) => {
+    let content: T;
+    try {
+      content = JSON.parse(message.body) as T;
+    } catch (error) {
+      // Live push is best effort: the next update of the match carries the full state again.
+      console.error('Skipped a live update that is not valid JSON', error);
+      return;
+    }
+    handle(content);
+  };
 }

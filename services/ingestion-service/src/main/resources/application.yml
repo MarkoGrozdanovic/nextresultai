@@ -49,6 +49,11 @@ nextresultai:
       # Every hour, in UTC. It must run more often than the fixture horizon of the simulator.
       # Once a day is enough for a provider that knows its fixtures days ahead.
       cron: "0 0 * * * *"
+    catch-up:
+      # Publishes what happened while the service was off, however long that was. Also runs at
+      # startup. The window is the overlap with the last catch-up, or the past at the first one.
+      window: 12h
+      interval: 1h
   simulator:
     seed: 42
     speed: 60              # one real second is one game minute

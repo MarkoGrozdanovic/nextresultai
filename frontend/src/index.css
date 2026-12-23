@@ -638,20 +638,6 @@ abbr {
   .live-card-side {
     gap: 0.35rem;
   }
-
-  /* One line: the slot is a placeholder and should not take much of a small screen. */
-  .live-card .prediction-slot {
-    flex-wrap: nowrap;
-    min-height: 2.25rem;
-    padding: 0.4rem 0.7rem;
-    font-size: 0.6875rem;
-  }
-
-  .live-card .prediction-soon {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
 }
 
 .monogram {
@@ -692,21 +678,16 @@ abbr {
   color: var(--muted);
 }
 
-.prediction-slot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.5rem;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 2.5rem;
-  padding: 0.45rem 0.75rem;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-small);
-  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+.win-probability {
+  display: grid;
+  gap: 0.4rem;
+  align-self: end;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
   font-size: 0.75rem;
 }
 
-.prediction-label {
+.win-probability-title {
   display: inline-flex;
   gap: 0.35rem;
   align-items: center;
@@ -715,7 +696,7 @@ abbr {
   text-transform: uppercase;
 }
 
-.prediction-label::before {
+.win-probability-title::before {
   content: '';
   width: 0.7rem;
   height: 0.7rem;
@@ -723,13 +704,57 @@ abbr {
   clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
 }
 
-.prediction-label,
-.prediction-soon {
-  white-space: nowrap;
+/* The gap keeps two teams with a similar color apart. */
+.probability-bar {
+  display: flex;
+  gap: 2px;
+  height: 0.6rem;
+  overflow: hidden;
+  border-radius: 999px;
 }
 
-.prediction-soon {
+.probability-part {
+  min-width: 0;
+  background: var(--team-color);
+  transition: width 700ms ease-out;
+}
+
+.probability-part.draw {
+  background: var(--faint);
+}
+
+.probability-values {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.probability-values .draw {
   color: var(--muted);
+}
+
+.expected-final {
+  color: var(--muted);
+}
+
+.expected-final b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The same heights as the bar and the two lines below it, so nothing jumps when they arrive. */
+.skeleton-bar.probability {
+  height: 0.6rem;
+  border-radius: 999px;
+}
+
+.skeleton-bar.probability-text {
+  width: 60%;
+  height: 2.77rem;
 }
 
 /* ---------- Score flash ---------- */
@@ -1025,6 +1050,23 @@ abbr {
   color: var(--muted);
 }
 
+/* The favorite of an upcoming match, in the end of the row that is empty before the kickoff. */
+.hint {
+  grid-area: score;
+  justify-self: end;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.hint b {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .match.is-postponed .score time,
 .match.is-cancelled .score time {
   text-decoration: line-through;
@@ -1044,6 +1086,25 @@ abbr {
   .has-score .score,
   .no-score .status {
     justify-self: center;
+  }
+
+  /* Shares the cell of the away team, which always keeps this space free, so nothing jumps. */
+  .hint {
+    grid-area: away;
+  }
+
+  .match.is-scheduled .away {
+    padding-right: 4rem;
+  }
+
+  /* With less space, a long name takes a second line instead of ending early. */
+  .match.is-scheduled .away .team-name {
+    display: -webkit-box;
+    line-height: 1.2;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   /* Only decoration in the empty middle of an upcoming match, so it is not part of the text. */
@@ -1313,7 +1374,7 @@ abbr {
 /* ---------- Reduced motion ---------- */
 
 /*
- * Nothing moves: the dot stops pulsing and the skeleton stops sliding. A changed score still
+ * Nothing moves: the dot stops pulsing, the skeleton stops sliding and the probability bar jumps. A changed score still
  * changes color for a moment, because a color fade is not motion and the change matters.
  */
 @media (prefers-reduced-motion: reduce) {
@@ -1328,7 +1389,8 @@ abbr {
   }
 
   .chevron,
-  .chip-button {
+  .chip-button,
+  .probability-part {
     transition: none;
   }
 }

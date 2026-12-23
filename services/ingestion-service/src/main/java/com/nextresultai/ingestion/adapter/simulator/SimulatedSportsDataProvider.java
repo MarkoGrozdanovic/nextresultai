@@ -71,6 +71,11 @@ class SimulatedSportsDataProvider implements SportsDataProvider {
     }
 
     @Override
+    public List<MatchSnapshot> fetchMatches(Instant from, Instant to) {
+        return matchesBetween(from, to, clock.instant());
+    }
+
+    @Override
     public Optional<MatchSnapshot> fetchMatch(String matchId) {
         return kickoffSecond(matchId).map(second -> match(second, clock.instant()));
     }

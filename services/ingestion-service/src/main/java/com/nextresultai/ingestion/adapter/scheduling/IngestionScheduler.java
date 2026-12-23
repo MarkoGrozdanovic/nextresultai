@@ -1,5 +1,6 @@
 package com.nextresultai.ingestion.adapter.scheduling;
 
+import com.nextresultai.ingestion.application.CatchUpMatches;
 import com.nextresultai.ingestion.application.PollLiveMatches;
 import com.nextresultai.ingestion.application.SyncFixtures;
 import com.nextresultai.ingestion.config.IngestionProperties;
@@ -33,12 +34,14 @@ class IngestionScheduler implements SchedulingConfigurer {
 
     private final PollLiveMatches pollLiveMatches;
     private final SyncFixtures syncFixtures;
+    private final CatchUpMatches catchUpMatches;
     private final IngestionProperties properties;
 
     IngestionScheduler(PollLiveMatches pollLiveMatches, SyncFixtures syncFixtures,
-            IngestionProperties properties) {
+            CatchUpMatches catchUpMatches, IngestionProperties properties) {
         this.pollLiveMatches = pollLiveMatches;
         this.syncFixtures = syncFixtures;
+        this.catchUpMatches = catchUpMatches;
         this.properties = properties;
     }
 
@@ -50,6 +53,8 @@ class IngestionScheduler implements SchedulingConfigurer {
         registrar.scheduleOneTimeTask(new OneTimeTask(this::syncFixtures, Duration.ZERO));
         registrar.scheduleCronTask(
                 new CronTask(this::syncFixtures, new CronTrigger(cron, ZoneOffset.UTC)));
+        registrar.scheduleFixedDelayTask(new FixedDelayTask(
+                this::catchUpMatches, properties.catchUp().interval(), Duration.ZERO));
         registrar.scheduleFixedDelayTask(
                 new FixedDelayTask(this::pollLiveMatches, interval, interval));
     }
@@ -60,6 +65,10 @@ class IngestionScheduler implements SchedulingConfigurer {
 
     void syncFixtures() {
         runSafely("Fixture sync", syncFixtures::run);
+    }
+
+    void catchUpMatches() {
+        runSafely("Catch-up", catchUpMatches::run);
     }
 
     /** Logs a failure instead of passing it on, so that it never stops the next run. */

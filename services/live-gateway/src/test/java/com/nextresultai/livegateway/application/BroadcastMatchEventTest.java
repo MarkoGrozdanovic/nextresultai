@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.MatchStatus;
+import com.nextresultai.events.PredictionEvent;
 import com.nextresultai.events.Sport;
+import com.nextresultai.livegateway.application.port.LiveUpdatePublisher;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -16,7 +18,17 @@ class BroadcastMatchEventTest {
 
     private final List<LiveMatchUpdate> published = new ArrayList<>();
     private final BroadcastMatchEvent broadcastMatchEvent =
-            new BroadcastMatchEvent(published::add);
+            new BroadcastMatchEvent(new LiveUpdatePublisher() {
+                @Override
+                public void publish(LiveMatchUpdate update) {
+                    published.add(update);
+                }
+
+                @Override
+                public void publish(PredictionEvent event) {
+                    throw new UnsupportedOperationException();
+                }
+            });
 
     @Test
     void publishesTheStateOfTheMatch() {

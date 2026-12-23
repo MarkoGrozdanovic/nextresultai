@@ -1,5 +1,6 @@
 package com.nextresultai.livegateway;
 
+import static com.nextresultai.livegateway.TestMatchEvents.OCCURRED_AT;
 import static com.nextresultai.livegateway.TestMatchEvents.goal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -7,6 +8,8 @@ import static org.awaitility.Awaitility.await;
 
 import com.nextresultai.events.EventJson;
 import com.nextresultai.events.MatchEvent;
+import com.nextresultai.events.MatchEventType;
+import com.nextresultai.events.PredictionEvent;
 import com.nextresultai.events.Topics;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
@@ -43,6 +46,7 @@ import tools.jackson.databind.json.JsonMapper;
 class LiveGatewayIntegrationTest {
 
     private static final String LIVE = "/topic/matches/live";
+    private static final String LIVE_PREDICTIONS = "/topic/predictions/live";
     private static final String ALLOWED_ORIGIN = "http://localhost:5173";
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
 
@@ -107,6 +111,46 @@ class LiveGatewayIntegrationTest {
     }
 
     @Test
+    void forwardsAPredictionToTheSubscribersOfAllPredictionsAndOfTheMatch() {
+        List<JsonNode> live = subscribeAndWait(LIVE_PREDICTIONS, "sim:103");
+        List<JsonNode> single = subscribeAndWait("/topic/predictions/sim:6", "sim:6");
+        live.clear();
+        single.clear();
+
+        publish(prediction("sim:6", 0.75));
+        publish(prediction("sim:7", 0.5));
+
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(updatesOf("sim:7", live)).hasSize(1));
+        // Field names and formats are what the frontend relies on.
+        JsonNode expected = JsonMapper.shared().readTree("""
+                {"version": 1, "matchId": "sim:6", "occurredAt": "2026-12-19T16:07:30Z",
+                 "trigger": "SCORE_CHANGED", "homeWin": 0.75, "draw": 0.0, "awayWin": 0.25,
+                 "expectedHomeScore": 2.5, "expectedAwayScore": 1.25,
+                 "likelyHomeScore": 2, "likelyAwayScore": 1}""");
+        assertThat(updatesOf("sim:6", live)).last().isEqualTo(expected);
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(single).isNotEmpty().last().isEqualTo(expected));
+        assertThat(updatesOf("sim:7", single)).isEmpty();
+    }
+
+    @Test
+    void skipsInvalidPredictions() {
+        List<JsonNode> live = subscribeAndWait(LIVE_PREDICTIONS, "sim:104");
+        String valid = EventJson.predictionToJson(prediction("sim:8", 0.75));
+        String wrongSum = valid.replace("\"homeWin\":0.75", "\"homeWin\":0.9");
+        assertThat(wrongSum).isNotEqualTo(valid);
+
+        kafka.send(Topics.PREDICTION_EVENTS, "sim:8", "not json").join();
+        kafka.send(Topics.PREDICTION_EVENTS, "sim:8", wrongSum).join();
+        kafka.send(Topics.PREDICTION_EVENTS, "sim:8", null).join();
+        kafka.send(Topics.PREDICTION_EVENTS, "sim:8", valid).join();
+
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(updatesOf("sim:8", live)).hasSize(1));
+    }
+
+    @Test
     void disconnectsAClientThatSendsAMessage() throws Exception {
         List<JsonNode> live = subscribeAndWait(LIVE, "sim:102");
         StompSession attacker = connect(ALLOWED_ORIGIN);
@@ -153,7 +197,9 @@ class LiveGatewayIntegrationTest {
             }
         });
         await().atMost(TIMEOUT).pollInterval(Duration.ofMillis(200)).until(() -> {
+            // One of the two reaches the destination, whichever kind it is.
             publish(goal(warmUpMatchId, 0, 0));
+            publish(prediction(warmUpMatchId, 0.5));
             return !received.isEmpty();
         });
         return received;
@@ -167,6 +213,16 @@ class LiveGatewayIntegrationTest {
 
     private void publish(MatchEvent event) {
         kafka.send(Topics.MATCH_EVENTS, event.match().matchId(), EventJson.toJson(event)).join();
+    }
+
+    private void publish(PredictionEvent event) {
+        kafka.send(Topics.PREDICTION_EVENTS, event.matchId(), EventJson.predictionToJson(event))
+                .join();
+    }
+
+    private static PredictionEvent prediction(String matchId, double homeWin) {
+        return new PredictionEvent(PredictionEvent.CURRENT_VERSION, matchId, OCCURRED_AT,
+                MatchEventType.SCORE_CHANGED, homeWin, 0, 1 - homeWin, 2.5, 1.25, 2, 1);
     }
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -187,6 +243,12 @@ class LiveGatewayIntegrationTest {
         @Bean
         NewTopic matchEventsTopic() {
             return TopicBuilder.name(Topics.MATCH_EVENTS).partitions(1).replicas(1).build();
+        }
+
+        /** In production the prediction service creates it. */
+        @Bean
+        NewTopic predictionEventsTopic() {
+            return TopicBuilder.name(Topics.PREDICTION_EVENTS).partitions(1).replicas(1).build();
         }
     }
 }

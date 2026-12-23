@@ -1,9 +1,10 @@
 # NextResultAI
 
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
-> the match service stores them in PostgreSQL and serves them over a REST API, and the live
-> gateway pushes them over WebSocket. A first website shows today's matches and updates the scores
-> live. Everything marked *planned* below is not built.
+> the match service stores them in PostgreSQL and serves them over a REST API, the live
+> gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
+> ratings and updates the prediction during the match. A first website shows today's matches with
+> their predictions and updates both live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -19,7 +20,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
 | `services/match-service` | Stores and serves matches and results | in use |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
-| `services/prediction-service` | Predicts final scores | planned |
+| `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
 | `services/comment-service` | User comments on matches | planned |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
@@ -52,6 +53,33 @@ PostgreSQL in containers. The Maven Wrapper downloads the right Maven version fo
 On Windows, use `mvnw.cmd` instead of `./mvnw`.
 
 The frontend is built separately, see [Open the website](#open-the-website).
+
+## Start everything with one command
+
+On Linux or WSL, `scripts/dev.sh` starts the infrastructure, builds the project, and runs all
+services and the website in the background. You need Docker, JDK 21 and
+[Node.js](#open-the-website).
+
+```bash
+cp .env.example .env         # once
+./scripts/dev.sh start
+```
+
+Then open <http://localhost:5173>.
+
+| Command | What it does |
+| --- | --- |
+| `./scripts/dev.sh start` | Starts everything and waits until each part is healthy. Skips what already runs |
+| `./scripts/dev.sh status` | Shows the state of every service, and the URLs |
+| `./scripts/dev.sh logs <name>` | Follows the log of one service, for example `match-service` |
+| `./scripts/dev.sh restart <name>` | Builds and restarts one service, for example after a code change |
+| `./scripts/dev.sh stop` | Stops the services and the website. The Docker containers keep running |
+| `./scripts/dev.sh stop --all` | Also stops the Docker containers. The data is kept |
+
+The names are `ingestion-service`, `match-service`, `live-gateway`, `prediction-service` and
+`frontend`. The script stops only processes that it started itself. Logs and PID files are in `.dev/`.
+
+The next sections explain how to start each part by hand.
 
 ## Run locally
 
@@ -129,10 +157,17 @@ The settings are in `services/ingestion-service/src/main/resources/application.y
 | `nextresultai.ingestion.live-poll.interval` | `5s` | Pause between two live polls |
 | `nextresultai.ingestion.fixture-sync.days-ahead` | `1` | Days to sync after today |
 | `nextresultai.ingestion.fixture-sync.cron` | every hour | When to sync, in UTC; also runs at startup |
+| `nextresultai.ingestion.catch-up.window` | `12h` | Overlap with the last catch-up; at the first one, how far back to look |
+| `nextresultai.ingestion.catch-up.interval` | `1h` | Pause between two catch-ups; also runs at startup |
 | `nextresultai.simulator.seed` | `42` | Another seed gives other matches |
 | `nextresultai.simulator.speed` | `60` | 60 means that one real second is one game minute |
 | `nextresultai.simulator.kickoff-interval` | `30s` | Real time between two kickoffs |
 | `nextresultai.simulator.fixture-horizon` | `2h` | How long before kickoff a match is announced |
+
+If the service was off for some hours, the catch-up publishes the start, score and end of the matches
+that were played in that time, because it continues where the last catch-up ended. Only if Redis lost
+its data, or to repair older matches, start the service once with a larger window, for example with
+the environment variable `NEXTRESULTAI_INGESTION_CATCHUP_WINDOW=96h`.
 
 At a lower speed matches take longer, so more of them are live at once. Increase the kickoff
 interval as well.
@@ -158,16 +193,75 @@ curl http://localhost:8082/api/matches/sim:1797723360    # use an id from the li
 Live matches and single matches are cached in Redis for 3 seconds.
 
 `date`, `sport` and `tz` are optional. The status `UNKNOWN` means that a match should have started
-or ended long ago, but no update arrived.
+or ended long ago, but no update arrived. The catch-up of the ingestion service corrects this
+after an outage.
 
 While the database is down, the service waits and retries, so no event is lost. An event that can
 never be stored, for example because of broken JSON, is moved to `match-events.DLT` or
 `fixture-events.DLT` after a few retries. In Kafka UI, the headers of such a message show the error.
 
+## See the predictions
+
+The prediction service rates every team with Elo and predicts each match when it first sees it.
+During the match, it updates the chances with the score and the clock. After a finished match, it
+updates the ratings of both teams, once per match. Start it after the
+ingestion service, which creates the topics:
+
+```bash
+./mvnw -pl services/prediction-service spring-boot:run
+curl http://localhost:8084/actuator/health
+```
+
+Read the predictions and ratings over the REST API, or in Swagger UI at
+<http://localhost:8084/swagger-ui.html>:
+
+```bash
+curl http://localhost:8084/api/predictions/sim:1797723360    # use an id from the match service
+curl http://localhost:8084/api/predictions/sim:1797723360/timeline
+curl "http://localhost:8084/api/predictions?matchIds=sim:1797723360,sim:1797723390"
+curl "http://localhost:8084/api/ratings?sport=FOOTBALL&limit=10"
+```
+
+A prediction looks like this. In basketball, `draw` is always 0:
+
+```json
+{
+  "matchId": "sim:1797723360",
+  "sport": "FOOTBALL",
+  "probabilities": {"homeWin": 0.46, "draw": 0.26, "awayWin": 0.28},
+  "expectedScore": {"home": 1.49, "away": 1.12},
+  "mostLikelyScore": {"home": 1, "away": 1},
+  "ratings": {"home": 1508.3, "away": 1491.7},
+  "modelVersion": "elo-poisson-v1",
+  "createdAt": "2026-12-19T14:00:00Z",
+  "live": {
+    "occurredAt": "2026-12-19T16:07:30Z",
+    "trigger": "SCORE_CHANGED",
+    "probabilities": {"homeWin": 0.81, "draw": 0.16, "awayWin": 0.03},
+    "expectedScore": {"home": 2.43, "away": 1.32},
+    "mostLikelyScore": {"home": 2, "away": 1}
+  }
+}
+```
+
+The first part is the prediction before the match, which never changes. `live` is the latest one
+during or after the match, and `null` before it. The timeline is a list of all live predictions,
+oldest first. A new one is stored after every score or status change, or when the clock has moved a
+probability by at least 2 percentage points. Each one is also sent to the Kafka topic
+`prediction-events`.
+
+The request with `matchIds` returns the latest prediction of up to 100 matches: the live one if there
+is one, otherwise the one before the match, with `occurredAt` set to `null`. Unknown ids are left out.
+
+Every team starts at 1500, so the first predictions are all alike. They differ more after each
+team has played a few matches. The model and its limits are described in
+[ADR 10](docs/adr/0010-prediction-model.md), and all its constants are in `ModelParameters`.
+
 ## Open the website
 
 You need Node.js 24.15 or newer (22.22.2 or newer also works for version 22). Start the ingestion
-service, the match service and the live gateway first, then the frontend in another terminal:
+service, the match service, the prediction service and the live gateway first, then the frontend in
+another terminal:
 
 ```bash
 cd frontend
@@ -181,8 +275,12 @@ zone. Scores, clocks and statuses change on screen as the live gateway pushes th
 and **Reconnecting…** after the connection was lost. Without a connection, the page loads the
 matches every 30 seconds instead, and it reconnects by itself.
 
-The dev server forwards `/api` to the match service on port 8082, and `/ws` to the live gateway on
-port 8083.
+Every live card shows the win probability of both teams, which moves during the match, and the
+expected final score. Upcoming matches show their favorite, for example **MCI 58%**. Without the
+prediction service, the page works as before and only these parts are missing.
+
+The dev server forwards `/api/predictions` to the prediction service on port 8084, the rest of `/api`
+to the match service on port 8082, and `/ws` to the live gateway on port 8083.
 
 | Command | What it does |
 | --- | --- |
@@ -193,8 +291,9 @@ port 8083.
 
 ## Receive live updates
 
-The live gateway pushes every message of `match-events` to the connected browsers. Start it in
-another terminal, after the ingestion service, which creates the topic:
+The live gateway pushes every message of `match-events` and `prediction-events` to the connected
+browsers. Start it in another terminal, after the ingestion service and the prediction service, which
+create the topics:
 
 ```bash
 ./mvnw -pl services/live-gateway spring-boot:run
@@ -207,8 +306,10 @@ Connect a STOMP client, for example `@stomp/stompjs`, to `ws://localhost:8083/ws
 | --- | --- |
 | `/topic/matches/live` | Updates of all live matches |
 | `/topic/matches/{matchId}` | Updates of one match, for example `/topic/matches/sim:1797723360` |
+| `/topic/predictions/live` | Changed predictions of all live matches |
+| `/topic/predictions/{matchId}` | Changed predictions of one match |
 
-Each update is JSON with the full state to display:
+Each match update is JSON with the full state to display:
 
 ```json
 {
@@ -226,7 +327,11 @@ Each update is JSON with the full state to display:
 }
 ```
 
-There is no replay: load the current state from the match service first, then apply the updates.
+A prediction is the unchanged `PredictionEvent` from Kafka, for example with `homeWin`, `draw`,
+`awayWin` and `expectedHomeScore`.
+
+There is no replay: load the current state from the match service and the prediction service first,
+then apply the updates.
 Clients can only subscribe. One that sends a message is disconnected.
 
 Only websites listed in `nextresultai.live-gateway.allowed-origins` may connect. The default is

@@ -1,6 +1,6 @@
 # 8. Live gateway
 
-Date: 2026-12-21
+Date: 2026-12-21, updated 2026-12-23 (live predictions)
 
 ## Status
 
@@ -25,6 +25,11 @@ scaled and restarted on their own, and a restart of the match service disconnect
 
 Browsers connect to `/ws` and subscribe to `/topic/matches/live` or `/topic/matches/{matchId}`.
 STOMP gives us subscriptions, so we do not invent our own protocol.
+
+The gateway reads `prediction-events` with the same rules and forwards every event to
+`/topic/predictions/live` and `/topic/predictions/{matchId}`. A `PredictionEvent` already carries only
+what a browser shows, so it is sent unchanged, as `EventJson` writes it. The destinations are separate,
+because a score and its prediction come from two topics and arrive at different times.
 
 Clients may only subscribe. The simple broker would forward a message from one browser to all
 others, so `RejectClientMessages` refuses it and the connection is closed.
@@ -53,7 +58,8 @@ gap closes by itself. The match service reads the same topic and already keeps i
 ## Consequences
 
 - An update can be lost, for example while a browser reconnects or the gateway restarts. After
-  each connect, the frontend must load the current state from the match service.
+  each connect, the frontend must load the current state from the match service and the
+  prediction service.
 - An event can arrive twice. This is harmless, because it carries the full state.
 - `fixture-events` is not read, so a cancelled or rescheduled match is not pushed.
 - Every start leaves an unused consumer group behind. Kafka removes it after its offsets expire,

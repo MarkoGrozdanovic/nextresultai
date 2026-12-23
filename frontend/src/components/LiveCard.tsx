@@ -1,11 +1,19 @@
 import type { Match, Team } from '../api/matches';
+import type { Prediction } from '../api/predictions';
 import { LiveDot } from './LiveDot';
 import { Monogram } from './Monogram';
 import { Score } from './Score';
 import { SportIcon } from './SportIcon';
+import { WinProbability } from './WinProbability';
+
+interface Props {
+  match: Match;
+  /** Undefined until it is loaded. */
+  prediction: Prediction | undefined;
+}
 
 /** A large scoreboard for one match in play. */
-export function LiveCard({ match }: { match: Match }) {
+export function LiveCard({ match, prediction }: Props) {
   const halftime = match.status === 'HALFTIME';
   return (
     <article
@@ -39,10 +47,7 @@ export function LiveCard({ match }: { match: Match }) {
         </span>
         <Side team={match.away} />
       </div>
-      <footer className="prediction-slot">
-        <span className="prediction-label">AI prediction</span>
-        <span className="prediction-soon">Prediction coming soon</span>
-      </footer>
+      <WinProbability match={match} prediction={prediction} />
     </article>
   );
 }

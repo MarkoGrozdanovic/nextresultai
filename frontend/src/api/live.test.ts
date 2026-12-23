@@ -10,10 +10,10 @@ afterEach(() => {
 });
 
 function listener(): LiveListener {
-  return { onConnect: vi.fn(), onDisconnect: vi.fn(), onUpdate: vi.fn() };
+  return { onConnect: vi.fn(), onDisconnect: vi.fn(), onUpdate: vi.fn(), onPrediction: vi.fn() };
 }
 
-test('connects on the same origin and subscribes to all live matches', () => {
+test('connects on the same origin and subscribes to all live matches and predictions', () => {
   const live = listener();
   connectLiveUpdates(live);
 
@@ -24,6 +24,8 @@ test('connects on the same origin and subscribes to all live matches', () => {
 
   sendStomp('/topic/matches/live', '{"matchId":"sim:1"}');
   expect(live.onUpdate).toHaveBeenCalledWith({ matchId: 'sim:1' });
+  sendStomp('/topic/predictions/live', '{"matchId":"sim:2"}');
+  expect(live.onPrediction).toHaveBeenCalledExactlyOnceWith({ matchId: 'sim:2' });
 });
 
 test('skips a message that is not JSON', () => {

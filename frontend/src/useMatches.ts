@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { LiveMatchUpdate } from './api/live';
+import type { LiveMatchUpdate, PredictionEvent } from './api/live';
 import { fetchDayMatches, fetchLiveMatches, type Sport } from './api/matches';
 import { patchMatches, reactionTo, type MatchData } from './liveUpdates';
 import { useLiveUpdates, type Connection } from './useLiveUpdates';
@@ -21,20 +21,25 @@ interface Result {
   failed: boolean;
   /** The state of the live gateway connection. Unless it is connected, the matches are polled. */
   connection: Connection;
+  /** Counts the finished loads. It grows after every connect, start and end of a match, and poll. */
+  loads: number;
 }
 
 /**
  * Loads the live matches and today's matches, and keeps them current with the live updates. It
  * loads them again after every connect, because the gateway has no replay, and polls them while the
- * gateway is not connected.
+ * gateway is not connected. Live predictions arrive on the same connection and are passed on.
  */
-export function useMatches(sport: Sport | undefined): Result {
+export function useMatches(
+  sport: Sport | undefined,
+  onPrediction: (event: PredictionEvent) => void,
+): Result {
   const [state, setState] = useState<State>({ sport, failed: false, answers: 0 });
   // Changing this number loads both lists again.
   const [reloads, setReloads] = useState(0);
   const reload = () => setReloads((count) => count + 1);
 
-  const connection = useLiveUpdates(reload, (update: LiveMatchUpdate) => {
+  const handleUpdate = (update: LiveMatchUpdate) => {
     switch (reactionTo(update)) {
       case 'patch':
         setState((previous) => {
@@ -48,7 +53,8 @@ export function useMatches(sport: Sport | undefined): Result {
       case 'ignore':
         break;
     }
-  });
+  };
+  const connection = useLiveUpdates(reload, handleUpdate, onPrediction);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -98,6 +104,6 @@ export function useMatches(sport: Sport | undefined): Result {
 
   // Right after a filter change, the state still belongs to the previous sport.
   return state.sport === sport
-    ? { data: state.data, failed: state.failed, connection }
-    : { failed: false, connection };
+    ? { data: state.data, failed: state.failed, connection, loads: state.answers }
+    : { failed: false, connection, loads: state.answers };
 }

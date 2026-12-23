@@ -18,18 +18,23 @@ Existing:
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
-- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
-  browsers over WebSocket (STOMP). Has no database.
+- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events and the live
+  predictions from Kafka to browsers over WebSocket (STOMP). Has no database.
+- `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
+  rates every team with Elo and stores one pre-match prediction per match in PostgreSQL. Updates it
+  live during the match and publishes the changes to Kafka. Offers all over a read-only REST API.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
-  match-service and applies the live updates from live-gateway. Not part of the Maven build.
+  match-service with the predictions from prediction-service, and applies the live updates from
+  live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
+- `scripts/dev.sh`: starts and stops the whole local setup.
 - `docs/adr`: architecture decision records.
 
 Planned, created only when a step asks for them:
 
 - `libs/common-web`
-- `services/`: `odds-service`, `prediction-service`, `ai-insight-service`, `comment-service`,
+- `services/`: `odds-service`, `ai-insight-service`, `comment-service`,
   `notification-service`, `user-service`, `api-gateway`
 - `deploy/`
 
@@ -58,16 +63,19 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
 - All Kafka events live in `libs/common-events`, package `com.nextresultai.events`. This module
   never depends on Spring. See `docs/adr/0003-event-contracts.md`.
 - Every message is a `MatchEvent` that carries a full `MatchSnapshot`, never only the changes.
-  Create new events with `MatchEvent.create(...)`.
+  Create new events with `MatchEvent.create(...)`. The only exception is `prediction-events`, which
+  carries a `PredictionEvent`.
 - Use the topic names from `Topics`. The record key is always the `matchId`.
 - `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
 - `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
-- Read and write event and snapshot JSON only with `EventJson`, never with another mapper.
+- Read and write the JSON of match events, match snapshots and prediction events only with
+  `EventJson`, never with another mapper.
 - Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
-  required one, is breaking: increase `MatchEvent.CURRENT_VERSION` and write an ADR.
+  required one, is breaking: increase the `CURRENT_VERSION` of that event and write an ADR.
 - A new enum value breaks old consumers. Update all consumers before a producer sends it.
-- If `MatchEventContractTest` fails, the JSON format changed. Do not edit the files in
-  `src/test/resources/contracts` just to make it pass. Decide first if the change is compatible.
+- If `MatchEventContractTest` or `PredictionEventContractTest` fails, the JSON format changed. Do not
+  edit the files in `src/test/resources/contracts` just to make it pass. Decide first if the change
+  is compatible.
 
 ## Ingestion rules
 
@@ -77,7 +85,10 @@ See `docs/adr/0004-ingestion-change-detection.md`.
   selected with `nextresultai.provider`.
 - `MatchChangeDetector` alone decides which events are sent. Keep it free of Spring and I/O.
 - Publish first, then save the state in Redis. Events are delivered at least once.
-- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days) and `ingest:live-matches`.
+- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days), `ingest:live-matches` and
+  `ingest:caught-up-until` (never expires).
+- The catch-up continues where the last one ended, minus its window. Never let it look back only from
+  now, or an outage longer than the window leaves matches without a result.
 - The service that publishes to a topic creates it with a `NewTopic` bean.
 - All jobs run on one scheduler thread, and only one instance of the service may run.
 - The simulator keeps no state: a match depends only on seed, kickoff time and current time.
@@ -101,28 +112,56 @@ See `docs/adr/0005-match-service-event-consumption.md`.
 - Controllers read through `MatchQueries` and return response records. Errors are problem details.
 - Change the schema only with a new Flyway migration. Never edit one that was already applied.
 
+## Prediction service rules
+
+See `docs/adr/0010-prediction-model.md`.
+
+- The domain models (`EloRatings`, `FootballModel`, `BasketballModel`) are pure Java: no Spring, no
+  I/O, no state.
+- Every constant of the model is in `ModelParameters`. Change `MODEL_VERSION` only when the pre-match
+  model changes. Values that only the live model uses do not need a new version.
+- The first event of a match creates its pre-match prediction. Later events never change it.
+- `LiveForecast` computes the live prediction from the pre-match one, the score and the clock.
+  `GameClock` alone reads clocks. An unknown clock gives no live prediction, never an error.
+- `PredictionSnapshot.isWorthStoringAfter` alone decides what goes into `prediction_snapshots`: only
+  newer events, and the clock alone only after a change of 2 percentage points.
+- Every stored snapshot is published to `prediction-events` before the commit, so events can repeat.
+- `rating_updates` alone makes the rating update idempotent: one row per finished match, keyed by
+  its id. Lock both team ratings in the order of their ids.
+- Reliability is the same as in the match service: one transaction per event, offset after it,
+  `TransientFailures` decides retries and dead letters. Keep both copies of `TransientFailures` the
+  same until they move to a shared library.
+- Team and league ids start with the provider, as in the match service.
+
 ## Live gateway rules
 
 See `docs/adr/0008-live-gateway.md`.
 
-- Every instance has its own consumer group and reads only new events of `match-events`.
+- Every instance has its own consumer group and reads only new events of `match-events` and
+  `prediction-events`.
 - Live push is best effort: a failed message is logged and skipped. No retries, no dead letters.
 - Browsers may subscribe but never send. `RejectClientMessages` enforces this.
 - Keep `setPreservePublishOrder(true)`, or an old score can arrive after a new one.
-- `LiveMatchUpdate` is the JSON contract with the frontend.
+- `LiveMatchUpdate` and `PredictionEvent` are the JSON contracts with the frontend. A `PredictionEvent`
+  is forwarded unchanged.
 
 ## Frontend rules
 
 See `docs/adr/0009-frontend.md`.
 
-- Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards `/api` to
-  match-service, so never add CORS settings there for the frontend.
+- Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards
+  `/api/predictions` to prediction-service and the rest of `/api` to match-service, in this order. So
+  never add CORS settings to a service for the frontend.
 - The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and
-  `LiveLeagueResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate`. Change both
-  sides in the same step.
+  `LiveLeagueResponse`, those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse`, and
+  those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and `PredictionEvent`. Change both sides in
+  the same step.
 - Live updates come over STOMP from `/ws`, which the Vite proxy forwards to live-gateway.
   `reactionTo` alone decides what an update does: patch the match, load both lists again, or
   nothing. Load both lists after every connect, because the gateway has no replay.
+- Predictions are an extra: a failed load shows a skeleton or nothing, never an error. Load those of
+  the live matches after every load of the lists, and those of upcoming matches only when their row
+  is on the screen. `mergePredictions` alone decides which prediction is newer.
 - Poll every 30 seconds only while the WebSocket is disconnected.
 - The port 5173 is fixed, because the live gateway accepts only this origin.
 - A null score means "no score yet": show the kickoff, not 0. Show times in the browser's time zone.
@@ -147,11 +186,27 @@ In `frontend/`:
 
 ```bash
 npm install      # once, and after changes in package.json
-npm run dev      # needs match-service on port 8082 and live-gateway on port 8083
+npm run dev      # needs match-service (8082), live-gateway (8083) and prediction-service (8084)
 npm test
 npm run lint
 npm run build    # checks the types too
 ```
+
+## Dev script
+
+```bash
+./scripts/dev.sh start           # infrastructure, build, all services and the frontend
+./scripts/dev.sh status          # what is running, and the URLs
+./scripts/dev.sh logs <name>     # follow one log
+./scripts/dev.sh restart <name>  # build and restart one service
+./scripts/dev.sh stop            # stop the services, keep Docker running
+./scripts/dev.sh stop --all      # also stop the containers, keep the data
+```
+
+- Logs, PID files and the running jars are in `.dev/`, which is not in version control.
+- The services run from copies of their jars, so a build never breaks a running service.
+- Add every new service to `SERVICES` and `PORTS` in the script, in start order.
+- The script must stop only processes that it started itself.
 
 ## Local infrastructure
 

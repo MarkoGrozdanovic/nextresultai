@@ -1,6 +1,7 @@
 package com.nextresultai.ingestion.adapter.simulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.nextresultai.events.MatchSnapshot;
 import com.nextresultai.events.MatchStatus;
@@ -108,6 +109,23 @@ class SimulatedSportsDataProviderTest {
                 .allMatch(match -> dateOf(match).equals(TODAY));
         assertThat(provider.fetchFixtures(TODAY.plusDays(1))).hasSize(121)
                 .allMatch(match -> dateOf(match).equals(TODAY.plusDays(1)));
+    }
+
+    @Test
+    void returnsPastMatchesAsTheyWereAnnounced() {
+        List<MatchSnapshot> fixtures = providerAt(NOW).fetchFixtures(TODAY);
+        Instant later = NOW.plus(Duration.ofHours(6));
+
+        List<MatchSnapshot> past =
+                providerAt(later).fetchMatches(NOW, NOW.plus(Duration.ofHours(2)));
+
+        assertThat(past).allMatch(match -> match.status() == MatchStatus.FINISHED);
+        assertThat(past).extracting(MatchSnapshot::matchId, MatchSnapshot::kickoff,
+                        MatchSnapshot::home, MatchSnapshot::away)
+                .containsExactlyElementsOf(fixtures.stream()
+                        .map(match -> tuple(match.matchId(), match.kickoff(),
+                                match.home(), match.away()))
+                        .toList());
     }
 
     @ParameterizedTest

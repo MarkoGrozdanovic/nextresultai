@@ -8,6 +8,8 @@ export default defineConfig({
     // The live gateway accepts only this origin, so do not move to another port silently.
     strictPort: true,
     proxy: {
+      // The first match wins, so this one must come before /api.
+      '/api/predictions': 'http://localhost:8084',
       '/api': 'http://localhost:8082',
       // The browser opens the WebSocket on this origin too, which the live gateway allows.
       '/ws': { target: 'http://localhost:8083', ws: true },

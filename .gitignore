@@ -45,3 +45,6 @@ desktop.ini
 
 # Logs
 *.log
+
+# Logs, PIDs and jars of scripts/dev.sh
+.dev/

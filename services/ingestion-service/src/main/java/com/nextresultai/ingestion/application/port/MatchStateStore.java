@@ -1,10 +1,14 @@
 package com.nextresultai.ingestion.application.port;
 
 import com.nextresultai.events.MatchSnapshot;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 
-/** Remembers the last published state of each match and which matches were live. */
+/**
+ * Remembers the last published state of each match, which matches were live and how far the
+ * catch-up got.
+ */
 public interface MatchStateStore {
 
     Optional<MatchSnapshot> findSnapshot(String matchId);
@@ -17,4 +21,9 @@ public interface MatchStateStore {
     void addLiveMatch(String matchId);
 
     void removeLiveMatch(String matchId);
+
+    /** Returns the kickoff time up to which missed matches were published, if there is one. */
+    Optional<Instant> findCaughtUpUntil();
+
+    void saveCaughtUpUntil(Instant time);
 }

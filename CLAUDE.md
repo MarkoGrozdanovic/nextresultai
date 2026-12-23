@@ -28,6 +28,7 @@ Existing:
   live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
 - `infra/postgres/init`: script that creates one database and user per service.
+- `scripts/dev.sh`: starts and stops the whole local setup.
 - `docs/adr`: architecture decision records.
 
 Planned, created only when a step asks for them:
@@ -84,7 +85,10 @@ See `docs/adr/0004-ingestion-change-detection.md`.
   selected with `nextresultai.provider`.
 - `MatchChangeDetector` alone decides which events are sent. Keep it free of Spring and I/O.
 - Publish first, then save the state in Redis. Events are delivered at least once.
-- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days) and `ingest:live-matches`.
+- Redis keys start with `ingest:`: `ingest:match:<matchId>` (2 days), `ingest:live-matches` and
+  `ingest:caught-up-until` (never expires).
+- The catch-up continues where the last one ended, minus its window. Never let it look back only from
+  now, or an outage longer than the window leaves matches without a result.
 - The service that publishes to a topic creates it with a `NewTopic` bean.
 - All jobs run on one scheduler thread, and only one instance of the service may run.
 - The simulator keeps no state: a match depends only on seed, kickoff time and current time.
@@ -187,6 +191,22 @@ npm test
 npm run lint
 npm run build    # checks the types too
 ```
+
+## Dev script
+
+```bash
+./scripts/dev.sh start           # infrastructure, build, all services and the frontend
+./scripts/dev.sh status          # what is running, and the URLs
+./scripts/dev.sh logs <name>     # follow one log
+./scripts/dev.sh restart <name>  # build and restart one service
+./scripts/dev.sh stop            # stop the services, keep Docker running
+./scripts/dev.sh stop --all      # also stop the containers, keep the data
+```
+
+- Logs, PID files and the running jars are in `.dev/`, which is not in version control.
+- The services run from copies of their jars, so a build never breaks a running service.
+- Add every new service to `SERVICES` and `PORTS` in the script, in start order.
+- The script must stop only processes that it started itself.
 
 ## Local infrastructure
 

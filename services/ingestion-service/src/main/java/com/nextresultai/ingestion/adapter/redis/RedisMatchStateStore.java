@@ -4,17 +4,22 @@ import com.nextresultai.events.EventJson;
 import com.nextresultai.events.MatchSnapshot;
 import com.nextresultai.ingestion.application.port.MatchStateStore;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-/** Keeps the match state in Redis: one JSON value per match and one set with the live ids. */
+/**
+ * Keeps the match state in Redis: one JSON value per match, one set with the live ids and
+ * the progress of the catch-up.
+ */
 @Component
 class RedisMatchStateStore implements MatchStateStore {
 
     static final String MATCH_KEY_PREFIX = "ingest:match:";
     static final String LIVE_MATCHES_KEY = "ingest:live-matches";
+    static final String CAUGHT_UP_UNTIL_KEY = "ingest:caught-up-until";
     static final Duration MATCH_TTL = Duration.ofDays(2);
 
     private final StringRedisTemplate redis;
@@ -48,5 +53,17 @@ class RedisMatchStateStore implements MatchStateStore {
     @Override
     public void removeLiveMatch(String matchId) {
         redis.opsForSet().remove(LIVE_MATCHES_KEY, matchId);
+    }
+
+    @Override
+    public Optional<Instant> findCaughtUpUntil() {
+        return Optional.ofNullable(redis.opsForValue().get(CAUGHT_UP_UNTIL_KEY))
+                .map(Instant::parse);
+    }
+
+    /** Never expires, because it is needed most after a long outage. */
+    @Override
+    public void saveCaughtUpUntil(Instant time) {
+        redis.opsForValue().set(CAUGHT_UP_UNTIL_KEY, time.toString());
     }
 }

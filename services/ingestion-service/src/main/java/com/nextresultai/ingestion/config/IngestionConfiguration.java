@@ -1,5 +1,6 @@
 package com.nextresultai.ingestion.config;
 
+import com.nextresultai.ingestion.application.CatchUpMatches;
 import com.nextresultai.ingestion.application.PollLiveMatches;
 import com.nextresultai.ingestion.application.SyncFixtures;
 import com.nextresultai.ingestion.application.port.MatchEventPublisher;
@@ -38,5 +39,13 @@ class IngestionConfiguration {
             IngestionProperties properties) {
         return new SyncFixtures(provider, store, publisher, detector, clock,
                 properties.fixtureSync().daysAhead());
+    }
+
+    @Bean
+    CatchUpMatches catchUpMatches(SportsDataProvider provider, MatchStateStore store,
+            MatchEventPublisher publisher, MatchChangeDetector detector, Clock clock,
+            IngestionProperties properties) {
+        return new CatchUpMatches(provider, store, publisher, detector, clock,
+                properties.catchUp().window());
     }
 }

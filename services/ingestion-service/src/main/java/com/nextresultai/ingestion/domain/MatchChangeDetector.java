@@ -52,6 +52,10 @@ public class MatchChangeDetector {
     private static List<MatchEventType> changes(MatchSnapshot previous, MatchSnapshot current) {
         List<MatchEventType> types = new ArrayList<>();
         if (previous.status() != current.status()) {
+            if (current.status() == MatchStatus.FINISHED && !hasStarted(previous.status())) {
+                // The whole match was missed, so its start was never published.
+                types.add(MatchEventType.MATCH_STARTED);
+            }
             types.add(statusChange(previous.status(), current.status()));
         } else if (!hasStarted(current.status())
                 && !previous.kickoff().equals(current.kickoff())) {

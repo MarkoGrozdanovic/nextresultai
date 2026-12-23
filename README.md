@@ -54,6 +54,33 @@ On Windows, use `mvnw.cmd` instead of `./mvnw`.
 
 The frontend is built separately, see [Open the website](#open-the-website).
 
+## Start everything with one command
+
+On Linux or WSL, `scripts/dev.sh` starts the infrastructure, builds the project, and runs all
+services and the website in the background. You need Docker, JDK 21 and
+[Node.js](#open-the-website).
+
+```bash
+cp .env.example .env         # once
+./scripts/dev.sh start
+```
+
+Then open <http://localhost:5173>.
+
+| Command | What it does |
+| --- | --- |
+| `./scripts/dev.sh start` | Starts everything and waits until each part is healthy. Skips what already runs |
+| `./scripts/dev.sh status` | Shows the state of every service, and the URLs |
+| `./scripts/dev.sh logs <name>` | Follows the log of one service, for example `match-service` |
+| `./scripts/dev.sh restart <name>` | Builds and restarts one service, for example after a code change |
+| `./scripts/dev.sh stop` | Stops the services and the website. The Docker containers keep running |
+| `./scripts/dev.sh stop --all` | Also stops the Docker containers. The data is kept |
+
+The names are `ingestion-service`, `match-service`, `live-gateway`, `prediction-service` and
+`frontend`. The script stops only processes that it started itself. Logs and PID files are in `.dev/`.
+
+The next sections explain how to start each part by hand.
+
 ## Run locally
 
 You need Docker with Docker Compose. Create your local settings, then start Kafka, Kafka UI,
@@ -130,10 +157,17 @@ The settings are in `services/ingestion-service/src/main/resources/application.y
 | `nextresultai.ingestion.live-poll.interval` | `5s` | Pause between two live polls |
 | `nextresultai.ingestion.fixture-sync.days-ahead` | `1` | Days to sync after today |
 | `nextresultai.ingestion.fixture-sync.cron` | every hour | When to sync, in UTC; also runs at startup |
+| `nextresultai.ingestion.catch-up.window` | `12h` | Overlap with the last catch-up; at the first one, how far back to look |
+| `nextresultai.ingestion.catch-up.interval` | `1h` | Pause between two catch-ups; also runs at startup |
 | `nextresultai.simulator.seed` | `42` | Another seed gives other matches |
 | `nextresultai.simulator.speed` | `60` | 60 means that one real second is one game minute |
 | `nextresultai.simulator.kickoff-interval` | `30s` | Real time between two kickoffs |
 | `nextresultai.simulator.fixture-horizon` | `2h` | How long before kickoff a match is announced |
+
+If the service was off for some hours, the catch-up publishes the start, score and end of the matches
+that were played in that time, because it continues where the last catch-up ended. Only if Redis lost
+its data, or to repair older matches, start the service once with a larger window, for example with
+the environment variable `NEXTRESULTAI_INGESTION_CATCHUP_WINDOW=96h`.
 
 At a lower speed matches take longer, so more of them are live at once. Increase the kickoff
 interval as well.
@@ -159,7 +193,8 @@ curl http://localhost:8082/api/matches/sim:1797723360    # use an id from the li
 Live matches and single matches are cached in Redis for 3 seconds.
 
 `date`, `sport` and `tz` are optional. The status `UNKNOWN` means that a match should have started
-or ended long ago, but no update arrived.
+or ended long ago, but no update arrived. The catch-up of the ingestion service corrects this
+after an outage.
 
 While the database is down, the service waits and retries, so no event is lost. An event that can
 never be stored, for example because of broken JSON, is moved to `match-events.DLT` or

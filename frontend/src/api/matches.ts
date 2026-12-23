@@ -45,20 +45,17 @@ export interface LeagueMatches {
   matches: Match[];
 }
 
-export interface DayQuery {
-  /** Day as YYYY-MM-DD. Today in the browser's time zone if missing. */
-  date?: string;
-  /** All sports if missing. */
-  sport?: Sport;
-}
-
-/** Matches of one day in the browser's time zone, sorted by kickoff. */
-export function fetchDayMatches(query: DayQuery, signal?: AbortSignal): Promise<Match[]> {
+/**
+ * Matches of one day in the browser's time zone, sorted by kickoff.
+ *
+ * @param date day as YYYY-MM-DD, today if missing
+ */
+export function fetchDayMatches(date: string | undefined, signal?: AbortSignal): Promise<Match[]> {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return getJson('/api/matches', { ...query, tz }, signal);
+  return getJson('/api/matches', { date, tz }, signal);
 }
 
 /** Matches in play, grouped by league. */
-export function fetchLiveMatches(sport?: Sport, signal?: AbortSignal): Promise<LeagueMatches[]> {
-  return getJson('/api/matches/live', { sport }, signal);
+export function fetchLiveMatches(signal?: AbortSignal): Promise<LeagueMatches[]> {
+  return getJson('/api/matches/live', {}, signal);
 }

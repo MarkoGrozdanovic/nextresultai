@@ -152,13 +152,14 @@ See `docs/adr/0009-frontend.md`.
 - Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards
   `/api/predictions` to prediction-service and the rest of `/api` to match-service, in this order. So
   never add CORS settings to a service for the frontend.
-- The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and
-  `LiveLeagueResponse`, those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse`, and
-  those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and `PredictionEvent`. Change both sides in
-  the same step.
+- The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and `LiveLeagueResponse`,
+  those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse` and
+  `LivePredictionResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and
+  `PredictionEvent`. Change both sides in the same step.
 - Live updates come over STOMP from `/ws`, which the Vite proxy forwards to live-gateway.
   `reactionTo` alone decides what an update does: patch the match, load both lists again, or
-  nothing. Load both lists after every connect, because the gateway has no replay.
+  nothing. Load both lists after every connect, because the gateway has no replay. Starts and ends load
+  them at most once per 2 seconds, and the last one is never lost.
 - Predictions are an extra: a failed load shows a skeleton or nothing, never an error. Load those of
   the live matches after every load of the lists, and those of upcoming matches only when their row
   is on the screen. `mergePredictions` alone decides which prediction is newer.
@@ -168,9 +169,16 @@ See `docs/adr/0009-frontend.md`.
 - TypeScript strict mode, no `any`. Function components only, one global CSS file, no UI library.
 - Test with Vitest and React Testing Library, next to the source file. Check what the user sees.
 - Keep TypeScript on 6.0 until `typescript-eslint` supports version 7.
-- Every color is a CSS variable in `index.css`. Green is for the brand and live play, amber for
-  basketball, halftime and a lost connection. Self-host fonts with `@fontsource`, never a font CDN.
-- Lay out rows with container queries. Show generated monograms, never real crests or logos.
+- `listing` alone decides which matches the list shows. The sidebar and the search filter the loaded day
+  in the browser. Only the date strip loads other matches.
+- `outcomePercents` alone turns chances into text. Never show 0% or 100% for something that can still
+  change: it is "<1%" or ">99%".
+- Every color is a CSS variable in `index.css`. The blue accent is only for live play, selection, focus
+  and the home team's chance. Team dots are the only other color. Glass (backdrop blur) is only for the
+  sidebar and the detail panel.
+- Self-host fonts with `@fontsource`, never a font CDN. Show generated monograms, never real crests.
+- Touch targets have at least 44 px. Only `pointer: fine` may make them smaller. After layout changes,
+  run `npm run check:overflow` with the dev server running.
 
 ## Commands
 

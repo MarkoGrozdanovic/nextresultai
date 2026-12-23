@@ -1,12 +1,12 @@
 import type { CSSProperties } from 'react';
-import { initials, teamColor } from '../team';
+import { teamCode, teamColor } from '../team';
 
-/** A round badge with the team initials. Real crests are not used, so every team gets one of these. */
+/** A quiet badge with the team code and a dot in the team color. Real crests are not used. */
 export function Monogram({ name }: { name: string }) {
   const style = { '--team-color': teamColor(name) } as CSSProperties;
   return (
     <span className="monogram" style={style} aria-hidden="true">
-      {initials(name)}
+      {teamCode(name)}
     </span>
   );
 }

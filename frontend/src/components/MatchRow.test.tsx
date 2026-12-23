@@ -1,70 +1,77 @@
-import { render, screen } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
 import type { Match } from '../api/matches';
+import type { Prediction } from '../api/predictions';
+import { finishedWinner } from '../status';
 import { testMatch } from '../testMatch';
 import { testPrediction } from '../testPrediction';
-import { finishedWinner, MatchRow } from './MatchRow';
+import { MatchRow } from './MatchRow';
 
-function rowText(overrides: Partial<Match>): (string | null)[] {
-  render(<MatchRow match={testMatch(overrides)} />);
-  return [...screen.getByRole('listitem').children].map((cell) => cell.textContent);
+function renderRow(overrides: Partial<Match>, prediction?: Prediction) {
+  const onSelect = vi.fn();
+  render(<MatchRow match={testMatch(overrides)} prediction={prediction} onSelect={onSelect} />);
+  const row = screen.getByRole('button');
+  return {
+    row,
+    onSelect,
+    time: row.querySelector('.match-time')?.textContent,
+    teams: [...row.querySelectorAll('.team')].map(
+      (team) => (team.querySelector('.team-name')?.textContent ?? '') + '|' +
+        (team.lastElementChild?.className === 'team-name' ? '' : team.lastElementChild?.textContent),
+    ),
+    line: [...row.querySelectorAll<HTMLElement>('.segment')].map(({ style }) => style.flexGrow),
+  };
 }
 
 test('shows the kickoff in local time when there is no score', () => {
   // 19:00 UTC is 20:00 in Belgrade, the time zone of the tests.
-  expect(rowText({})).toEqual(['Arsenal', '20:00', 'Chelsea', '']);
+  const { time, teams, line } = renderRow({});
+  expect(time).toBe('20:00');
+  expect(teams).toEqual(['Arsenal|', 'Chelsea|']);
+  expect(line).toEqual([]);
 });
 
-test('shows the favorite of an upcoming match at the end of the row', () => {
+test('an upcoming match shows the chance next to its favorite', () => {
   const prediction = testPrediction({ probabilities: { homeWin: 0.2, draw: 0.22, awayWin: 0.58 } });
-  render(<MatchRow match={testMatch()} prediction={prediction} />);
-  expect(screen.getByRole('listitem').lastElementChild?.textContent).toBe('CHE 58%');
+  const { teams, line } = renderRow({}, prediction);
+  expect(teams).toEqual(['Arsenal|', 'Chelsea|favorite 58%']);
+  expect(line).toEqual(['20', '22', '58']);
 });
 
-test('shows no favorite once the match has started', () => {
-  const match = testMatch({ status: 'LIVE', homeScore: 0, awayScore: 0 });
-  render(<MatchRow match={match} prediction={testPrediction()} />);
-  expect(screen.queryByText(/%/)).toBeNull();
+test('a live match shows scores, the clock and the line, but no favorite', () => {
+  const live = { status: 'LIVE', homeScore: 0, awayScore: 0, clock: "67'" } as const;
+  const { time, teams, line } = renderRow(live, testPrediction());
+  expect(time).toBe("Live 67'");
+  expect(teams).toEqual(['Arsenal|0', 'Chelsea|0']);
+  expect(line).toEqual(['50', '30', '20']);
 });
 
-test('shows the score and the clock of a live match', () => {
-  expect(rowText({ status: 'LIVE', homeScore: 2, awayScore: 1, clock: "67'" })).toEqual([
-    'Arsenal',
-    '2 - 1',
-    'Chelsea',
-    "67'",
-  ]);
+test('the line has no part for a draw in basketball', () => {
+  const live = { status: 'LIVE', homeScore: 50, awayScore: 40, sport: 'BASKETBALL' } as const;
+  const prediction = testPrediction({ probabilities: { homeWin: 0.655, draw: 0, awayWin: 0.345 } });
+  expect(renderRow(live, prediction).line).toEqual(['66', '34']);
 });
 
-test('shows 0 - 0 as a score, not as a missing one', () => {
-  expect(rowText({ status: 'LIVE', homeScore: 0, awayScore: 0 })).toEqual([
-    'Arsenal',
-    '0 - 0',
-    'Chelsea',
-    'Live',
-  ]);
-});
-
-test('shows an unknown status as a question mark and keeps the last score', () => {
-  expect(rowText({ status: 'UNKNOWN', homeScore: 1, awayScore: 0 })).toEqual([
-    'Arsenal',
-    '1 - 0',
-    'Chelsea',
-    '?',
-  ]);
-});
-
-test('shows an unknown status with the kickoff when there never was a score', () => {
-  expect(rowText({ status: 'UNKNOWN' })).toEqual(['Arsenal', '20:00', 'Chelsea', '?']);
+test('a finished match has no line, because its result is certain', () => {
+  const finished = { status: 'FINISHED', homeScore: 2, awayScore: 1 } as const;
+  const { time, line } = renderRow(finished, testPrediction());
+  expect(time).toBe('20:00 FT');
+  expect(line).toEqual([]);
 });
 
 test.each([
-  ['HALFTIME', 'HT'],
-  ['FINISHED', 'FT'],
-  ['POSTPONED', 'Postponed'],
-  ['CANCELLED', 'Cancelled'],
+  ['POSTPONED', '20:00 Postponed'],
+  ['CANCELLED', '20:00 Cancelled'],
+  ['UNKNOWN', '20:00 No update'],
+  ['HALFTIME', 'Live HT'],
 ] as const)('shows the status %s as %s', (status, text) => {
-  expect(rowText({ status })[3]).toBe(text);
+  expect(renderRow({ status }).time).toBe(text);
+});
+
+test('opens the details with a click', () => {
+  const { row, onSelect } = renderRow({});
+  fireEvent.click(row);
+  expect(onSelect).toHaveBeenCalledWith('sim:1');
 });
 
 test.each([

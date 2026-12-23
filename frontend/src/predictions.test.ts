@@ -23,14 +23,25 @@ describe('outcomePercents', () => {
 
   test('leave out the draw in basketball', () => {
     expect(outcomePercents(chances(0.625, 0, 0.375), 'BASKETBALL')).toEqual([
-      { outcome: 'home', percent: 63 },
-      { outcome: 'away', percent: 37 },
+      { outcome: 'home', percent: 63, label: '63%' },
+      { outcome: 'away', percent: 37, label: '37%' },
     ]);
+  });
+
+  test.each([
+    [0.9935, 0.006, 0.0005, ['>99%', '<1%', '<1%']],
+    // Rounded, 0.7 would be 1, but it is still less than 1.
+    [0.986, 0.007, 0.007, ['98%', '<1%', '<1%']],
+    // After the final whistle, the result is certain.
+    [1, 0, 0, ['100%', '0%', '0%']],
+  ])('of %d, %d and %d are shown as %s', (home, draw, away, labels) => {
+    const parts = outcomePercents(chances(home, draw, away), 'FOOTBALL');
+    expect(parts.map(({ label }) => label)).toEqual(labels);
   });
 });
 
 test('the favorite is the better team, also when a draw is most likely', () => {
-  expect(favorite(chances(0.2, 0.5, 0.3), 'FOOTBALL')).toEqual({ side: 'away', percent: 30 });
+  expect(favorite(chances(0.2, 0.5, 0.3), 'FOOTBALL')).toEqual({ side: 'away', label: '30%' });
 });
 
 test('the expected final score is rounded, and never a tie in basketball', () => {

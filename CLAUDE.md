@@ -21,8 +21,8 @@ Existing:
 - `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events from Kafka to
   browsers over WebSocket (STOMP). Has no database.
 - `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
-  rates every team with Elo and stores one prediction per match in PostgreSQL. Offers them over a
-  read-only REST API.
+  rates every team with Elo and stores one pre-match prediction per match in PostgreSQL. Updates it
+  live during the match and publishes the changes to Kafka. Offers all over a read-only REST API.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
   match-service and applies the live updates from live-gateway. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development.
@@ -61,16 +61,19 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
 - All Kafka events live in `libs/common-events`, package `com.nextresultai.events`. This module
   never depends on Spring. See `docs/adr/0003-event-contracts.md`.
 - Every message is a `MatchEvent` that carries a full `MatchSnapshot`, never only the changes.
-  Create new events with `MatchEvent.create(...)`.
+  Create new events with `MatchEvent.create(...)`. The only exception is `prediction-events`, which
+  carries a `PredictionEvent`.
 - Use the topic names from `Topics`. The record key is always the `matchId`.
 - `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
 - `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
-- Read and write event and snapshot JSON only with `EventJson`, never with another mapper.
+- Read and write the JSON of match events, match snapshots and prediction events only with
+  `EventJson`, never with another mapper.
 - Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
-  required one, is breaking: increase `MatchEvent.CURRENT_VERSION` and write an ADR.
+  required one, is breaking: increase the `CURRENT_VERSION` of that event and write an ADR.
 - A new enum value breaks old consumers. Update all consumers before a producer sends it.
-- If `MatchEventContractTest` fails, the JSON format changed. Do not edit the files in
-  `src/test/resources/contracts` just to make it pass. Decide first if the change is compatible.
+- If `MatchEventContractTest` or `PredictionEventContractTest` fails, the JSON format changed. Do not
+  edit the files in `src/test/resources/contracts` just to make it pass. Decide first if the change
+  is compatible.
 
 ## Ingestion rules
 
@@ -110,8 +113,14 @@ See `docs/adr/0010-prediction-model.md`.
 
 - The domain models (`EloRatings`, `FootballModel`, `BasketballModel`) are pure Java: no Spring, no
   I/O, no state.
-- Every constant of the model is in `ModelParameters`. Change `MODEL_VERSION` with any of them.
-- The first event of a match creates its prediction. Later events never change it.
+- Every constant of the model is in `ModelParameters`. Change `MODEL_VERSION` only when the pre-match
+  model changes. Values that only the live model uses do not need a new version.
+- The first event of a match creates its pre-match prediction. Later events never change it.
+- `LiveForecast` computes the live prediction from the pre-match one, the score and the clock.
+  `GameClock` alone reads clocks. An unknown clock gives no live prediction, never an error.
+- `PredictionSnapshot.isWorthStoringAfter` alone decides what goes into `prediction_snapshots`: only
+  newer events, and the clock alone only after a change of 2 percentage points.
+- Every stored snapshot is published to `prediction-events` before the commit, so events can repeat.
 - `rating_updates` alone makes the rating update idempotent: one row per finished match, keyed by
   its id. Lock both team ratings in the order of their ids.
 - Reliability is the same as in the match service: one transaction per event, offset after it,

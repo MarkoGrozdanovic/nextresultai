@@ -1,6 +1,7 @@
 package com.nextresultai.prediction.adapter.web;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -8,11 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.Sport;
 import com.nextresultai.prediction.application.port.PredictionRepository;
+import com.nextresultai.prediction.application.port.PredictionSnapshotRepository;
 import com.nextresultai.prediction.application.port.RatingRepository;
 import com.nextresultai.prediction.domain.Forecast;
 import com.nextresultai.prediction.domain.Prediction;
+import com.nextresultai.prediction.domain.PredictionSnapshot;
 import com.nextresultai.prediction.domain.TeamRating;
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +24,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.http.MediaType;
@@ -30,6 +35,14 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(PredictionController.class)
 class PredictionControllerTest {
 
+    private static final Prediction PRE_MATCH = new Prediction(
+            "sim:1", Sport.FOOTBALL, 1520.5, 1480,
+            new Forecast(0.5, 0.25, 0.25, 1.75, 0.95, 1, 0),
+            "elo-poisson-v1", Instant.parse("2026-12-19T13:00:00Z"));
+    private static final PredictionSnapshot GOAL = new PredictionSnapshot(
+            "sim:1", Instant.parse("2026-12-19T15:30:00Z"), MatchEventType.SCORE_CHANGED,
+            new Forecast(0.75, 0.125, 0.125, 2.5, 0.5, 2, 0));
+
     @Autowired
     private MockMvc mvc;
 
@@ -37,14 +50,15 @@ class PredictionControllerTest {
     private PredictionRepository predictions;
 
     @MockitoBean
+    private PredictionSnapshotRepository snapshots;
+
+    @MockitoBean
     private RatingRepository ratings;
 
     @Test
-    void returnsThePrediction() throws Exception {
-        when(predictions.findById("sim:1")).thenReturn(Optional.of(new Prediction(
-                "sim:1", Sport.FOOTBALL, 1520.5, 1480,
-                new Forecast(0.5, 0.25, 0.25, 1.75, 0.95, 1, 0),
-                "elo-poisson-v1", Instant.parse("2026-12-19T13:00:00Z"))));
+    void returnsThePreMatchPredictionWithTheLatestLiveOne() throws Exception {
+        when(predictions.findById("sim:1")).thenReturn(Optional.of(PRE_MATCH));
+        when(snapshots.findLatest("sim:1")).thenReturn(Optional.of(GOAL));
 
         mvc.perform(get("/api/predictions/sim:1"))
                 .andExpect(status().isOk())
@@ -57,16 +71,48 @@ class PredictionControllerTest {
                           "mostLikelyScore": {"home": 1, "away": 0},
                           "ratings": {"home": 1520.5, "away": 1480.0},
                           "modelVersion": "elo-poisson-v1",
-                          "createdAt": "2026-12-19T13:00:00Z"
+                          "createdAt": "2026-12-19T13:00:00Z",
+                          "live": {
+                            "occurredAt": "2026-12-19T15:30:00Z",
+                            "trigger": "SCORE_CHANGED",
+                            "probabilities": {"homeWin": 0.75, "draw": 0.125, "awayWin": 0.125},
+                            "expectedScore": {"home": 2.5, "away": 0.5},
+                            "mostLikelyScore": {"home": 2, "away": 0}
+                          }
                         }
                         """, JsonCompareMode.STRICT));
     }
 
     @Test
-    void anUnknownMatchIsAProblem() throws Exception {
+    void beforeTheMatchThereIsNoLivePrediction() throws Exception {
+        when(predictions.findById("sim:1")).thenReturn(Optional.of(PRE_MATCH));
+
+        mvc.perform(get("/api/predictions/sim:1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.live").value(nullValue()));
+        mvc.perform(get("/api/predictions/sim:1/timeline"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]", JsonCompareMode.STRICT));
+    }
+
+    @Test
+    void returnsTheTimeline() throws Exception {
+        when(predictions.findById("sim:1")).thenReturn(Optional.of(PRE_MATCH));
+        when(snapshots.findTimeline("sim:1")).thenReturn(List.of(GOAL));
+
+        mvc.perform(get("/api/predictions/sim:1/timeline"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].occurredAt").value("2026-12-19T15:30:00Z"))
+                .andExpect(jsonPath("$[0].probabilities.homeWin").value(0.75));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/predictions/sim:404", "/api/predictions/sim:404/timeline"})
+    void anUnknownMatchIsAProblem(String url) throws Exception {
         when(predictions.findById("sim:404")).thenReturn(Optional.empty());
 
-        mvc.perform(get("/api/predictions/sim:404"))
+        mvc.perform(get(url))
                 .andExpect(status().isNotFound())
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(404))

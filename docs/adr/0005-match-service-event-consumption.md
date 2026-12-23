@@ -43,7 +43,7 @@ If the service stops between the two, the event is delivered again and then igno
 
 | Failure | Recognized by | Handling |
 | --- | --- | --- |
-| Transient | No database connection or a lost one, timeouts, locks and deadlocks, and the SQL states `08*`, `40*`, `53*` and `57P*` | Retried without limit, with pauses of up to 10 seconds |
+| Transient | No database connection or a lost one, timeouts, locks and deadlocks, the SQL states `08*`, `40*`, `53*` and `57P*`, and a broker that is down while the prediction service publishes (ADR 10) | Retried without limit, with pauses of up to 10 seconds |
 | Permanent | Everything else: unreadable JSON, invalid values, data that PostgreSQL rejects, bugs | 3 retries in about 4 seconds, then sent to the dead-letter topic |
 
 `TransientFailures` alone makes this decision, and it checks all causes of an exception. While an

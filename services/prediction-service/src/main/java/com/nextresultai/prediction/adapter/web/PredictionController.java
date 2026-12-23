@@ -1,10 +1,13 @@
 package com.nextresultai.prediction.adapter.web;
 
+import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.Sport;
 import com.nextresultai.prediction.application.port.PredictionRepository;
+import com.nextresultai.prediction.application.port.PredictionSnapshotRepository;
 import com.nextresultai.prediction.application.port.RatingRepository;
 import com.nextresultai.prediction.domain.Forecast;
 import com.nextresultai.prediction.domain.Prediction;
+import com.nextresultai.prediction.domain.PredictionSnapshot;
 import com.nextresultai.prediction.domain.TeamRating;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,15 +36,18 @@ class PredictionController {
     static final int MAX_LIMIT = 100;
 
     private final PredictionRepository predictions;
+    private final PredictionSnapshotRepository snapshots;
     private final RatingRepository ratings;
 
-    PredictionController(PredictionRepository predictions, RatingRepository ratings) {
+    PredictionController(PredictionRepository predictions, PredictionSnapshotRepository snapshots,
+            RatingRepository ratings) {
         this.predictions = predictions;
+        this.snapshots = snapshots;
         this.ratings = ratings;
     }
 
     @GetMapping("/predictions/{matchId}")
-    @Operation(summary = "The prediction of one match, made before its kickoff")
+    @Operation(summary = "The pre-match prediction and the latest live one")
     @ApiResponse(responseCode = "200")
     @ApiResponse(responseCode = "404", description = "Unknown match", content = @Content(
             mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
@@ -49,8 +55,29 @@ class PredictionController {
     PredictionResponse prediction(
             @Parameter(description = "Id with the provider", example = "sim:7")
             @PathVariable String matchId) {
+        Prediction preMatch = findPrediction(matchId);
+        LivePredictionResponse live = snapshots.findLatest(matchId)
+                .map(LivePredictionResponse::from)
+                .orElse(null);
+        return PredictionResponse.from(preMatch, live);
+    }
+
+    @GetMapping("/predictions/{matchId}/timeline")
+    @Operation(summary = "All live predictions of one match, oldest first",
+            description = "Empty before the match starts.")
+    @ApiResponse(responseCode = "200")
+    @ApiResponse(responseCode = "404", description = "Unknown match", content = @Content(
+            mediaType = MediaType.APPLICATION_PROBLEM_JSON_VALUE,
+            schema = @Schema(implementation = ProblemDetail.class)))
+    List<LivePredictionResponse> timeline(
+            @Parameter(description = "Id with the provider", example = "sim:7")
+            @PathVariable String matchId) {
+        findPrediction(matchId);
+        return snapshots.findTimeline(matchId).stream().map(LivePredictionResponse::from).toList();
+    }
+
+    private Prediction findPrediction(String matchId) {
         return predictions.findById(matchId)
-                .map(PredictionResponse::from)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "There is no prediction for the match " + matchId));
     }
@@ -73,10 +100,35 @@ class PredictionController {
         return ratings.findTop(sport, limit).stream().map(RatingResponse::from).toList();
     }
 
+    /** In basketball, {@code draw} is always 0. */
+    record Probabilities(double homeWin, double draw, double awayWin) {
+
+        static Probabilities from(Forecast forecast) {
+            return new Probabilities(forecast.homeWin(), forecast.draw(), forecast.awayWin());
+        }
+    }
+
+    /** Average goals or points at the end of the match. */
+    record ExpectedScore(double home, double away) {
+
+        static ExpectedScore from(Forecast forecast) {
+            return new ExpectedScore(forecast.expectedHomeScore(), forecast.expectedAwayScore());
+        }
+    }
+
+    /** The most likely final score. */
+    record Score(int home, int away) {
+
+        static Score from(Forecast forecast) {
+            return new Score(forecast.likelyHomeScore(), forecast.likelyAwayScore());
+        }
+    }
+
     /**
-     * A prediction as the API shows it.
+     * The pre-match prediction as the API shows it, which never changes, and the latest live one.
      *
      * @param ratings ratings of both teams when the prediction was made
+     * @param live    latest live prediction, or {@code null} before the match starts
      */
     record PredictionResponse(
             String matchId,
@@ -86,33 +138,45 @@ class PredictionController {
             Score mostLikelyScore,
             Ratings ratings,
             String modelVersion,
-            Instant createdAt) {
-
-        /** In basketball, {@code draw} is always 0. */
-        record Probabilities(double homeWin, double draw, double awayWin) {
-        }
-
-        /** Average goals or points. */
-        record ExpectedScore(double home, double away) {
-        }
-
-        record Score(int home, int away) {
-        }
+            Instant createdAt,
+            LivePredictionResponse live) {
 
         record Ratings(double home, double away) {
         }
 
-        static PredictionResponse from(Prediction prediction) {
+        static PredictionResponse from(Prediction prediction, LivePredictionResponse live) {
             Forecast forecast = prediction.forecast();
             return new PredictionResponse(
                     prediction.matchId(),
                     prediction.sport(),
-                    new Probabilities(forecast.homeWin(), forecast.draw(), forecast.awayWin()),
-                    new ExpectedScore(forecast.expectedHomeScore(), forecast.expectedAwayScore()),
-                    new Score(forecast.likelyHomeScore(), forecast.likelyAwayScore()),
+                    Probabilities.from(forecast),
+                    ExpectedScore.from(forecast),
+                    Score.from(forecast),
                     new Ratings(prediction.homeRating(), prediction.awayRating()),
                     prediction.modelVersion(),
-                    prediction.createdAt());
+                    prediction.createdAt(),
+                    live);
+        }
+    }
+
+    /**
+     * A live prediction as the API shows it.
+     *
+     * @param occurredAt time of the match event that caused it
+     * @param trigger    type of the match event that caused it
+     */
+    record LivePredictionResponse(
+            Instant occurredAt,
+            MatchEventType trigger,
+            Probabilities probabilities,
+            ExpectedScore expectedScore,
+            Score mostLikelyScore) {
+
+        static LivePredictionResponse from(PredictionSnapshot snapshot) {
+            Forecast forecast = snapshot.forecast();
+            return new LivePredictionResponse(snapshot.occurredAt(), snapshot.trigger(),
+                    Probabilities.from(forecast), ExpectedScore.from(forecast),
+                    Score.from(forecast));
         }
     }
 

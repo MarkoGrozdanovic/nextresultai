@@ -2,6 +2,7 @@ package com.nextresultai.prediction;
 
 import static com.nextresultai.prediction.TestMatchEvents.basketballFinished;
 import static com.nextresultai.prediction.TestMatchEvents.finished;
+import static com.nextresultai.prediction.TestMatchEvents.live;
 import static com.nextresultai.prediction.TestMatchEvents.scheduled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -18,6 +19,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.nextresultai.events.EventJson;
 import com.nextresultai.events.MatchEvent;
+import com.nextresultai.events.MatchEventType;
+import com.nextresultai.events.PredictionEvent;
 import com.nextresultai.events.Topics;
 import com.nextresultai.prediction.application.ProcessMatchEvent;
 import java.nio.charset.StandardCharsets;
@@ -112,7 +115,7 @@ class PredictionServiceIntegrationTest {
     @BeforeEach
     void reset() {
         waitUntilAllOffsetsAreCommitted();
-        jdbc.execute("TRUNCATE team_ratings, rating_updates, predictions");
+        jdbc.execute("TRUNCATE team_ratings, rating_updates, prediction_snapshots, predictions");
     }
 
     @Test
@@ -155,6 +158,41 @@ class PredictionServiceIntegrationTest {
     }
 
     @Test
+    void tracksTheLivePredictionFromTheStartToTheFinish() throws Exception {
+        String id = "sim:7";
+        MatchEvent goal = live(MatchEventType.SCORE_CHANGED, id, 1, 0, 30);
+        publish(Topics.MATCH_EVENTS, live(MatchEventType.MATCH_STARTED, id, 0, 0, 1));
+        // One minute moves no probability by 2 percentage points.
+        publish(Topics.MATCH_EVENTS, live(MatchEventType.CLOCK_UPDATED, id, 0, 0, 2));
+        publish(Topics.MATCH_EVENTS, goal);
+        publish(Topics.MATCH_EVENTS, goal);
+        publish(Topics.MATCH_EVENTS, finished(id, 1, 0));
+        waitUntilAllOffsetsAreCommitted();
+
+        String timeline = mvc.perform(get("/api/predictions/" + id + "/timeline"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].trigger").value(
+                        contains("MATCH_STARTED", "SCORE_CHANGED", "MATCH_FINISHED")))
+                .andExpect(jsonPath("$[2].probabilities.homeWin").value(1.0))
+                .andReturn().getResponse().getContentAsString();
+        List<Double> homeWins = JsonPath.read(timeline, "$[*].probabilities.homeWin");
+        assertThat(homeWins).isSorted().doesNotHaveDuplicates();
+        assertThat(homeWins.getFirst()).isCloseTo(homeWin(id), within(0.02));
+        mvc.perform(get("/api/predictions/" + id))
+                .andExpect(jsonPath("$.live.trigger").value("MATCH_FINISHED"))
+                .andExpect(jsonPath("$.live.mostLikelyScore.home").value(1));
+
+        List<PredictionEvent> events = messages(Topics.PREDICTION_EVENTS, id).stream()
+                .map(message -> EventJson.predictionFromJson(message.value()))
+                .toList();
+        assertThat(events).extracting(PredictionEvent::trigger).containsExactly(
+                MatchEventType.MATCH_STARTED, MatchEventType.SCORE_CHANGED,
+                MatchEventType.MATCH_FINISHED);
+        assertThat(events).extracting(PredictionEvent::homeWin)
+                .containsExactlyElementsOf(homeWins);
+    }
+
+    @Test
     void filtersTheRatingsBySport() throws Exception {
         publish(Topics.MATCH_EVENTS, finished("sim:5", 2, 0));
         publish(Topics.MATCH_EVENTS, basketballFinished("sim:6", 110, 98));
@@ -181,7 +219,8 @@ class PredictionServiceIntegrationTest {
         waitUntilAllOffsetsAreCommitted();
 
         assertThat(count("rating_updates")).isEqualTo(1);
-        List<ConsumerRecord<String, String>> deadLetters = deadLetters(id);
+        List<ConsumerRecord<String, String>> deadLetters =
+                messages(Topics.deadLetter(Topics.MATCH_EVENTS), id);
         assertThat(deadLetters).extracting(ConsumerRecord::value).containsExactly("not json");
         assertThat(header(deadLetters.getFirst(), KafkaHeaders.DLT_ORIGINAL_CONSUMER_GROUP))
                 .isEqualTo("prediction-service");
@@ -237,10 +276,10 @@ class PredictionServiceIntegrationTest {
         return new String(message.headers().lastHeader(name).value(), StandardCharsets.UTF_8);
     }
 
-    /** Reads the dead-letter topic of match-events from the start, only messages with the key. */
-    private List<ConsumerRecord<String, String>> deadLetters(String key) {
-        try (Consumer<String, String> consumer = consumers.createConsumer("dead-letter-test", "")) {
-            List<TopicPartition> partitions = consumer.partitionsFor("match-events.DLT").stream()
+    /** Reads a topic from the start, only messages with the key. */
+    private List<ConsumerRecord<String, String>> messages(String topic, String key) {
+        try (Consumer<String, String> consumer = consumers.createConsumer("test-reader", "")) {
+            List<TopicPartition> partitions = consumer.partitionsFor(topic).stream()
                     .map(info -> new TopicPartition(info.topic(), info.partition()))
                     .toList();
             consumer.assign(partitions);

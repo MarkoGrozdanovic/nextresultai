@@ -14,6 +14,9 @@ public final class Topics {
     /** Changes to the fixture list, such as scheduled, rescheduled and cancelled matches. */
     public static final String FIXTURE_EVENTS = "fixture-events";
 
+    /** Changes of the live predictions, as {@link PredictionEvent}. */
+    public static final String PREDICTION_EVENTS = "prediction-events";
+
     private Topics() {
     }
 

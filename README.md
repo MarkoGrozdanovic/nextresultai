@@ -3,7 +3,7 @@
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, the live
 > gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
-> ratings. A first website shows today's matches and updates the scores
+> ratings and updates the prediction during the match. A first website shows today's matches and updates the scores
 > live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
@@ -20,7 +20,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/ingestion-service` | Fetches match data from external providers and publishes it as events | in use, with simulated matches |
 | `services/match-service` | Stores and serves matches and results | in use |
 | `services/odds-service` | Stores and serves odds, as information only | planned |
-| `services/prediction-service` | Predicts results from Elo ratings | in use, REST API only |
+| `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use, not on the website yet |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
 | `services/comment-service` | User comments on matches | planned |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
@@ -168,7 +168,8 @@ never be stored, for example because of broken JSON, is moved to `match-events.D
 ## See the predictions
 
 The prediction service rates every team with Elo and predicts each match when it first sees it.
-After a finished match, it updates the ratings of both teams, once per match. Start it after the
+During the match, it updates the chances with the score and the clock. After a finished match, it
+updates the ratings of both teams, once per match. Start it after the
 ingestion service, which creates the topics:
 
 ```bash
@@ -181,6 +182,7 @@ Read the predictions and ratings over the REST API, or in Swagger UI at
 
 ```bash
 curl http://localhost:8084/api/predictions/sim:1797723360    # use an id from the match service
+curl http://localhost:8084/api/predictions/sim:1797723360/timeline
 curl "http://localhost:8084/api/ratings?sport=FOOTBALL&limit=10"
 ```
 
@@ -195,9 +197,22 @@ A prediction looks like this. In basketball, `draw` is always 0:
   "mostLikelyScore": {"home": 1, "away": 1},
   "ratings": {"home": 1508.3, "away": 1491.7},
   "modelVersion": "elo-poisson-v1",
-  "createdAt": "2026-12-19T14:00:00Z"
+  "createdAt": "2026-12-19T14:00:00Z",
+  "live": {
+    "occurredAt": "2026-12-19T16:07:30Z",
+    "trigger": "SCORE_CHANGED",
+    "probabilities": {"homeWin": 0.81, "draw": 0.16, "awayWin": 0.03},
+    "expectedScore": {"home": 2.43, "away": 1.32},
+    "mostLikelyScore": {"home": 2, "away": 1}
+  }
 }
 ```
+
+The first part is the prediction before the match, which never changes. `live` is the latest one
+during or after the match, and `null` before it. The timeline is a list of all live predictions,
+oldest first. A new one is stored after every score or status change, or when the clock has moved a
+probability by at least 2 percentage points. Each one is also sent to the Kafka topic
+`prediction-events`.
 
 Every team starts at 1500, so the first predictions are all alike. They differ more after each
 team has played a few matches. The model and its limits are described in

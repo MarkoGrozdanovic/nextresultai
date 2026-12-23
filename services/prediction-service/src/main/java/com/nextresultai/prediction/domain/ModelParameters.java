@@ -3,12 +3,13 @@ package com.nextresultai.prediction.domain;
 /**
  * Every constant of the prediction model, in one place so that it is easy to tune.
  *
- * <p>Change {@link #MODEL_VERSION} together with any value here, so that stored predictions still
- * tell which model made them. See {@code docs/adr/0010-prediction-model.md}.
+ * <p>Change {@link #MODEL_VERSION} together with any value that changes pre-match predictions, so
+ * that stored ones still tell which model made them. Values that only the live model uses do not
+ * need a new version. See {@code docs/adr/0010-prediction-model.md}.
  */
 public final class ModelParameters {
 
-    /** Stored with every prediction. One version covers the models of both sports. */
+    /** Stored with every pre-match prediction. One version covers the models of both sports. */
     public static final String MODEL_VERSION = "elo-poisson-v1";
 
     // Elo ratings, both sports
@@ -49,6 +50,21 @@ public final class ModelParameters {
     /** Highest number of goals per team in the score matrix. More is too rare to matter. */
     public static final int MAX_GOALS = 10;
 
+    /** Regular time of a match. */
+    public static final int FOOTBALL_MINUTES = 90;
+
+    /**
+     * Added time expected at the end of a match. During the match, the expected goals shrink with
+     * the share of regular and added time that is left.
+     */
+    public static final int FOOTBALL_ADDED_MINUTES = 4;
+
+    /**
+     * Least time left while a match is in play, because the real added time is not known. A lead is
+     * therefore never certain before the final whistle.
+     */
+    public static final int FOOTBALL_MIN_MINUTES_LEFT = 1;
+
     // Basketball: normal distribution of the point difference
 
     /** Rating points that are worth one point of expected winning margin. */
@@ -63,6 +79,20 @@ public final class ModelParameters {
     /** Expected total points of both teams in a league without finished matches yet. */
     public static final double DEFAULT_TOTAL_POINTS = 160;
 
+    /** Number of periods in regular time. */
+    public static final int BASKETBALL_PERIODS = 4;
+
+    /** Length of an overtime, the same in every league. */
+    public static final int OVERTIME_MINUTES = 5;
+
+    private static final int NBA_PERIOD_MINUTES = 12;
+    private static final int DEFAULT_PERIOD_MINUTES = 10;
+
     private ModelParameters() {
+    }
+
+    /** Length of a period. Leagues are known by name, because each provider has its own ids. */
+    public static int basketballPeriodMinutes(String leagueName) {
+        return "NBA".equalsIgnoreCase(leagueName) ? NBA_PERIOD_MINUTES : DEFAULT_PERIOD_MINUTES;
     }
 }

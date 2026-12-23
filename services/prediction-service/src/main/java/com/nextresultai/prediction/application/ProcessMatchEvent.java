@@ -11,6 +11,7 @@ import com.nextresultai.prediction.domain.Prediction;
 import com.nextresultai.prediction.domain.RatingUpdate;
 import com.nextresultai.prediction.domain.TeamRating;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.OptionalDouble;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +24,8 @@ import org.slf4j.LoggerFactory;
  *       ratings. Later events never change it, so a rescheduled match keeps its prediction.</li>
  *   <li>The first event with a final score updates the ratings of both teams. Repeated ones
  *       change nothing.</li>
+ *   <li>An event of a match in play or finished updates its live prediction, see
+ *       {@link TrackLivePrediction}.</li>
  * </ol>
  *
  * <p>The prediction is made before the rating update, so a match first seen when it is already
@@ -34,41 +37,49 @@ public class ProcessMatchEvent {
 
     private final PredictionRepository predictions;
     private final RatingRepository ratings;
+    private final TrackLivePrediction livePrediction;
     private final Clock clock;
 
     public ProcessMatchEvent(PredictionRepository predictions, RatingRepository ratings,
-            Clock clock) {
+            TrackLivePrediction livePrediction, Clock clock) {
         this.predictions = predictions;
         this.ratings = ratings;
+        this.livePrediction = livePrediction;
         this.clock = clock;
     }
 
     public void apply(MatchEvent event) {
         MatchSnapshot match = event.match();
-        boolean needsPrediction = !predictions.exists(match.matchId());
-        boolean hasNewResult = hasFinalScore(match) && !ratings.isApplied(match.matchId());
-        if (!needsPrediction && !hasNewResult) {
-            return;
+        Prediction preMatch = predictions.findById(match.matchId())
+                .orElseGet(() -> addPrediction(match));
+        if (hasFinalScore(match) && !ratings.isApplied(match.matchId())) {
+            updateRatings(match, event.occurredAt());
         }
+        // Last, because it publishes: nothing after it should fail and repeat the message.
+        livePrediction.update(preMatch, event);
+    }
 
+    private Prediction addPrediction(MatchSnapshot match) {
         String prefix = providerPrefix(match.matchId());
         Teams teams = lockTeams(match, prefix);
-        if (needsPrediction) {
-            predictions.add(Prediction.create(match.matchId(), match.sport(), teams.home(),
-                    teams.away(), averageTotalPoints(prefix, match), clock.instant()));
-        }
-        if (hasNewResult) {
-            // If the same result is processed twice at once, the second insert fails on the unique
-            // match id, and its retry then finds the update.
-            RatingUpdate update = RatingUpdate.of(match.matchId(), prefix + match.league().id(),
-                    teams.home(), teams.away(), match.homeScore(), match.awayScore(),
-                    event.occurredAt());
-            ratings.add(update);
-            ratings.save(teams.home().afterMatch(update.homeRatingChange(), match.home().name()));
-            ratings.save(teams.away().afterMatch(-update.homeRatingChange(), match.away().name()));
-            log.debug("Updated the ratings after match {}: home {} by {}", match.matchId(),
-                    update.homeTeamId(), update.homeRatingChange());
-        }
+        Prediction prediction = Prediction.create(match.matchId(), match.sport(), teams.home(),
+                teams.away(), averageTotalPoints(prefix, match), clock.instant());
+        predictions.add(prediction);
+        return prediction;
+    }
+
+    private void updateRatings(MatchSnapshot match, Instant finishedAt) {
+        String prefix = providerPrefix(match.matchId());
+        Teams teams = lockTeams(match, prefix);
+        // If the same result is processed twice at once, the second insert fails on the unique
+        // match id, and its retry then finds the update.
+        RatingUpdate update = RatingUpdate.of(match.matchId(), prefix + match.league().id(),
+                teams.home(), teams.away(), match.homeScore(), match.awayScore(), finishedAt);
+        ratings.add(update);
+        ratings.save(teams.home().afterMatch(update.homeRatingChange(), match.home().name()));
+        ratings.save(teams.away().afterMatch(-update.homeRatingChange(), match.away().name()));
+        log.debug("Updated the ratings after match {}: home {} by {}", match.matchId(),
+                update.homeTeamId(), update.homeRatingChange());
     }
 
     /**

@@ -29,11 +29,38 @@ public final class BasketballModel {
         }
         double margin = (homeRating + EloRatings.homeAdvantage(Sport.BASKETBALL) - awayRating)
                 / ELO_PER_POINT;
-        double homeWin = normalCdf(margin / POINT_DIFFERENCE_STD_DEV);
         // Only with rating differences of thousands of points could a score become negative.
         double homePoints = Math.max(0, (expectedTotalPoints + margin) / 2);
         double awayPoints = Math.max(0, (expectedTotalPoints - margin) / 2);
+        return forecast(homePoints, awayPoints, margin, POINT_DIFFERENCE_STD_DEV);
+    }
 
+    /**
+     * Predicts the final score of a match in play: the current score plus the points of the
+     * remaining time. The point difference of that time is a sum of many independent attacks, so
+     * its standard deviation shrinks with the square root of the time.
+     *
+     * @param preMatch       forecast made before the match, whose expected points are used
+     * @param remainingShare share of the regular time still to play, from 0 to 1; not 0 if the
+     *                       score is tied, because then an overtime follows
+     */
+    public static Forecast predictLive(
+            Forecast preMatch, double remainingShare, int homeScore, int awayScore) {
+        if (remainingShare == 0) {
+            if (homeScore == awayScore) {
+                throw new IllegalArgumentException("A tied match cannot be over");
+            }
+            return Forecast.ofResult(homeScore, awayScore);
+        }
+        double homePoints = homeScore + preMatch.expectedHomeScore() * remainingShare;
+        double awayPoints = awayScore + preMatch.expectedAwayScore() * remainingShare;
+        return forecast(homePoints, awayPoints, homePoints - awayPoints,
+                POINT_DIFFERENCE_STD_DEV * Math.sqrt(remainingShare));
+    }
+
+    private static Forecast forecast(
+            double homePoints, double awayPoints, double margin, double standardDeviation) {
+        double homeWin = normalCdf(margin / standardDeviation);
         int likelyHome = (int) Math.round(homePoints);
         int likelyAway = (int) Math.round(awayPoints);
         if (likelyHome == likelyAway) {

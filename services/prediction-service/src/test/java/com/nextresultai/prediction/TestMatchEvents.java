@@ -31,6 +31,13 @@ public final class TestMatchEvents {
                 football(matchId, homeScore, awayScore, MatchStatus.FINISHED));
     }
 
+    /** A football event in play. It happens at the minute that its clock shows. */
+    public static MatchEvent live(
+            MatchEventType type, String matchId, int homeScore, int awayScore, int minute) {
+        return event(type, KICKOFF.plusSeconds(60L * minute),
+                football(matchId, homeScore, awayScore, MatchStatus.LIVE, minute + "'"));
+    }
+
     public static MatchEvent basketballScheduled(String matchId) {
         return event(MatchEventType.MATCH_SCHEDULED, KICKOFF.minusSeconds(3600),
                 basketball(matchId, null, null, MatchStatus.SCHEDULED));
@@ -47,17 +54,27 @@ public final class TestMatchEvents {
 
     public static MatchSnapshot football(
             String matchId, Integer homeScore, Integer awayScore, MatchStatus status) {
+        return football(matchId, homeScore, awayScore, status, null);
+    }
+
+    public static MatchSnapshot football(String matchId, Integer homeScore, Integer awayScore,
+            MatchStatus status, String clock) {
         return new MatchSnapshot(matchId, Sport.FOOTBALL,
                 new LeagueRef("39", "Premier League", "England"), KICKOFF,
                 new TeamRef("42", "Arsenal"), new TeamRef("49", "Chelsea"),
-                homeScore, awayScore, status, null);
+                homeScore, awayScore, status, clock);
     }
 
     private static MatchSnapshot basketball(
             String matchId, Integer homeScore, Integer awayScore, MatchStatus status) {
+        return basketball(matchId, homeScore, awayScore, status, null);
+    }
+
+    public static MatchSnapshot basketball(String matchId, Integer homeScore, Integer awayScore,
+            MatchStatus status, String clock) {
         return new MatchSnapshot(matchId, Sport.BASKETBALL,
                 new LeagueRef("nba", "NBA", "USA"), KICKOFF,
                 new TeamRef("1", "Lakers"), new TeamRef("2", "Celtics"),
-                homeScore, awayScore, status, null);
+                homeScore, awayScore, status, clock);
     }
 }

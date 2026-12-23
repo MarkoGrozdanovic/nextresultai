@@ -68,7 +68,47 @@ The first event of a match, whatever its type, creates its prediction from the c
 later event never changes it: a rescheduled match keeps its prediction, and the shown prediction is
 the one that existed before the kickoff. Each prediction stores the ratings it used, the model
 version `elo-poisson-v1` and the time it was made. The version covers the models of both sports and
-must change with any value in `ModelParameters`.
+must change whenever the pre-match model changes, but not for values that only the live model uses.
+
+### Live predictions
+
+While a match is in play, every event with a score and a clock recomputes the chances from the
+pre-match prediction, the score and the share of the playing time that is left. The pre-match
+prediction itself stays as it was.
+
+- **Football**: the clock gives the minute. The playing time is 94 minutes: 90 of regular time and 4
+  of expected added time (`FOOTBALL_ADDED_MINUTES`). `90+1'` is minute 91, so 3 minutes are left and
+  a lead of one goal is likely to hold, but not certain. Added time of the first half does not count:
+  `45+3'` and halftime are minute 45. The expected goals of the rest are the pre-match ones × the
+  remaining share of the 94 minutes. While the match is in play, at least 1 minute is always left
+  (`FOOTBALL_MIN_MINUTES_LEFT`), so a narrow lead is never certain before the final whistle. The
+  final score is the current one plus a Poisson distribution of these goals.
+- **Basketball**: the clock gives the time left in the period. A period has 12 minutes in the NBA and
+  10 in every other league. The expected points of the rest are the pre-match ones × the remaining
+  share, the current margin is added, and the standard deviation is `12 × √(remaining share)`. If the
+  score is tied when regular time or an overtime ends, 5 more minutes are expected.
+- **Finished**: the real result has the probability 1.
+
+An event without a score or with an unknown clock gives no live prediction. `MATCH_STARTED` counts as
+a status change, so the timeline begins at the kickoff.
+
+**Timeline.** `prediction_snapshots` keeps the live predictions of a match. A score or status change
+always adds a row. The clock alone adds one only if a probability moved by at least 2 percentage
+points since the last row, so many small steps still add up. As in ADR 5, an event counts only if it
+is newer than the last row. That ignores repeated events. It also keeps one row when a poll reports
+several changes: they share the time and the match state, and the row names the first one as its
+trigger. A goal seen together with the final whistle is therefore stored as `SCORE_CHANGED`, already
+with the final result.
+
+**Events.** Every stored snapshot is sent to `prediction-events` (key `matchId`, 6 partitions) as a
+`PredictionEvent`. It has its own version and contract file and follows the rules of ADR 3. It is
+published inside the database transaction, before the commit. If publishing fails, the row is rolled
+back and both are repeated, so consumers can see an event twice but never miss a stored one. The
+match id and `occurredAt` identify a repeated event. A broker that is down is a transient failure, so
+`TransientFailures` now includes Kafka's retriable errors, in both services.
+
+The model version stays `elo-poisson-v1`: it is stored only with pre-match predictions, and the live
+model does not change them.
 
 ### Idempotent rating updates
 
@@ -87,7 +127,10 @@ which one failed.
 ### REST API
 
 - `GET /api/predictions/{matchId}`: probabilities, expected score, most likely score, the ratings
-  used, the model version and the creation time. 404 as a problem detail if the match is unknown.
+  used, the model version and the creation time of the pre-match prediction. `live` holds the latest
+  live prediction, or null before the match starts. 404 as a problem detail if the match is unknown.
+- `GET /api/predictions/{matchId}/timeline`: all snapshots of the match, oldest first. Empty before
+  the match starts, 404 if it is unknown.
 - `GET /api/ratings?sport=&limit=20`: the highest rated teams, best first. Without `sport`, all
   sports. `limit` is from 1 to 100.
 
@@ -97,6 +140,8 @@ which one failed.
   could not be explained in a few sentences.
 - **Using bookmaker odds**: odds are information only on this site (CLAUDE.md), and a prediction
   that copies them adds nothing.
+- **An outbox table for `prediction-events`**: it would publish only after the commit, but it needs
+  another table and a job, and consumers must handle repeated events anyway.
 - **Recomputing predictions until kickoff**: the prediction would change while visitors look at it,
   and it would no longer show what the model knew before the match.
 
@@ -116,6 +161,14 @@ which one failed.
   - Ratings do not move back towards the average between seasons, and transfers, injuries and rest
     days are not known.
   - A score corrected after the final whistle does not change the ratings again.
+  - The added time is always taken as 4 minutes, because the events do not carry the real one. From
+    `90+3'` on the model always sees 1 minute left, however long the match goes on.
+  - The live model knows only score and time: no red cards, possession or fouls, and football teams
+    do not score more often when they are behind.
   - A team id shared by two sports of one provider would mix their ratings.
+- In basketball almost every poll brings a new score, so its timelines are longer than in football,
+  up to one row per basket with a fast provider.
+- Publishing keeps the transaction open, for up to 10 seconds if the broker does not answer. With
+  one event at a time this blocks nothing else.
 - Every value in `ModelParameters` can be tuned later, for example against the stored predictions
-  and results, but each change needs a new model version.
+  and results, but a change of the pre-match model needs a new model version.

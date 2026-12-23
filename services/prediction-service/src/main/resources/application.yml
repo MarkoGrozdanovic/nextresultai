@@ -24,10 +24,11 @@ spring:
   kafka:
     bootstrap-servers: localhost:${KAFKA_PORT:19092}
     admin:
-      # Without Kafka the dead-letter topics would never be created, so stop at once.
+      # Without Kafka the topics of this service would never be created, so stop at once.
       fail-fast: true
     producer:
-      # Used only for the dead-letter topics.
+      # For prediction-events and the dead-letter topics. The timeouts are short, because the
+      # transaction of an event stays open until its prediction is published.
       acks: all
       properties:
         max.block.ms: 10000

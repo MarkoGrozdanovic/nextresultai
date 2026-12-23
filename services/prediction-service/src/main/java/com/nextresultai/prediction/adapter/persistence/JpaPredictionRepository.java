@@ -16,11 +16,6 @@ class JpaPredictionRepository implements PredictionRepository {
         this.entityManager = entityManager;
     }
 
-    @Override
-    public boolean exists(String matchId) {
-        return entityManager.find(PredictionEntity.class, matchId) != null;
-    }
-
     /** Persist, not merge: a second prediction of the same match fails on the primary key. */
     @Override
     public void add(Prediction prediction) {

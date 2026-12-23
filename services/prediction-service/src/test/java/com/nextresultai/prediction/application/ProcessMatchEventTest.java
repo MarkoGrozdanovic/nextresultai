@@ -6,10 +6,14 @@ import static com.nextresultai.prediction.TestMatchEvents.basketballScheduled;
 import static com.nextresultai.prediction.TestMatchEvents.event;
 import static com.nextresultai.prediction.TestMatchEvents.finished;
 import static com.nextresultai.prediction.TestMatchEvents.football;
+import static com.nextresultai.prediction.TestMatchEvents.live;
 import static com.nextresultai.prediction.TestMatchEvents.scheduled;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
+import com.nextresultai.events.MatchEvent;
 import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.MatchStatus;
 import com.nextresultai.events.Sport;
@@ -38,8 +42,9 @@ class ProcessMatchEventTest {
 
     private final InMemoryPredictions predictions = new InMemoryPredictions();
     private final InMemoryRatings ratings = new InMemoryRatings();
-    private final ProcessMatchEvent useCase =
-            new ProcessMatchEvent(predictions, ratings, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final TrackLivePrediction livePrediction = mock();
+    private final ProcessMatchEvent useCase = new ProcessMatchEvent(
+            predictions, ratings, livePrediction, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
     void theFirstEventPredictsTheMatchFromTheStartRatings() {
@@ -61,6 +66,16 @@ class ProcessMatchEventTest {
 
         assertThat(predictions.stored).containsKey("sim:1");
         assertThat(ratings.updates).isEmpty();
+    }
+
+    @Test
+    void theLivePredictionStartsFromThePredictionBeforeTheMatch() {
+        useCase.apply(scheduled("sim:1"));
+        MatchEvent goal = live(MatchEventType.SCORE_CHANGED, "sim:1", 1, 0, 30);
+
+        useCase.apply(goal);
+
+        verify(livePrediction).update(predictions.stored.get("sim:1"), goal);
     }
 
     @Test
@@ -153,11 +168,6 @@ class ProcessMatchEventTest {
 
         final Map<String, Prediction> stored = new HashMap<>();
         int adds;
-
-        @Override
-        public boolean exists(String matchId) {
-            return stored.containsKey(matchId);
-        }
 
         @Override
         public void add(Prediction prediction) {

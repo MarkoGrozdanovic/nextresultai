@@ -40,6 +40,21 @@ public record Forecast(
         }
     }
 
+    /** The forecast of a match that is over: its real result is certain. */
+    public static Forecast ofResult(int homeScore, int awayScore) {
+        return new Forecast(
+                homeScore > awayScore ? 1 : 0,
+                homeScore == awayScore ? 1 : 0,
+                homeScore < awayScore ? 1 : 0,
+                homeScore, awayScore, homeScore, awayScore);
+    }
+
+    /** Returns how far the probability that moved the most is from the one in the other forecast. */
+    public double largestProbabilityChange(Forecast other) {
+        return Math.max(Math.abs(homeWin - other.homeWin),
+                Math.max(Math.abs(draw - other.draw), Math.abs(awayWin - other.awayWin)));
+    }
+
     private static void requireProbability(double value, String name) {
         // Also false for NaN.
         if (!(value >= 0 && value <= 1)) {

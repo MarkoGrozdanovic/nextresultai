@@ -2,14 +2,15 @@ package com.nextresultai.prediction.adapter.kafka;
 
 import java.sql.SQLException;
 import java.util.List;
+import org.apache.kafka.common.errors.RetriableException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
- * Recognizes failures that pass without a change to the event or the code, such as a database that
- * is down. Every other failure counts as permanent.
+ * Recognizes failures that pass without a change to the event or the code, such as a database or
+ * broker that is down. Every other failure counts as permanent.
  */
 final class TransientFailures {
 
@@ -17,7 +18,8 @@ final class TransientFailures {
             CannotCreateTransactionException.class,     // no database connection
             DataAccessResourceFailureException.class,   // connection lost
             TransientDataAccessException.class,         // timeouts, locks and deadlocks
-            RecoverableDataAccessException.class);
+            RecoverableDataAccessException.class,
+            RetriableException.class);                  // Kafka down while publishing an event
 
     /**
      * Beginnings of PostgreSQL error codes. A lost connection is sometimes reported only as a

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.nextresultai.events.EventJson;
 import java.sql.SQLException;
 import java.util.stream.Stream;
+import org.apache.kafka.common.errors.TimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -15,6 +16,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.kafka.KafkaException;
 import org.springframework.kafka.listener.ListenerExecutionFailedException;
 import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.CannotCreateTransactionException;
@@ -37,6 +39,12 @@ class TransientFailuresTest {
         assertThat(TransientFailures.isTransient(failure)).isTrue();
         assertThat(TransientFailures.isTransient(
                 new ListenerExecutionFailedException("wrapped by Spring Kafka", failure))).isTrue();
+    }
+
+    @Test
+    void aFailedPublishIsTransient() {
+        assertThat(TransientFailures.isTransient(new KafkaException(
+                "Send failed", new TimeoutException("no broker")))).isTrue();
     }
 
     @ParameterizedTest

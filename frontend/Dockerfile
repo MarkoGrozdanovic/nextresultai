@@ -10,7 +10,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # Runs as the user "nginx" (101) and not as root, so it listens on 8080 instead of 80.
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24-slim
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24-slim
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /build/dist /usr/share/nginx/html
 EXPOSE 8080

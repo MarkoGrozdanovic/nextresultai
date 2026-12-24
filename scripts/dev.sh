@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Starts and stops the whole local setup: infrastructure, Java services and frontend.
+# Starts and stops the whole local setup: infrastructure, Java services and frontend. The services
+# run as local processes, or with "docker" as containers.
 # Run it without arguments for the usage. Needs Linux or WSL.
 
 set -euo pipefail
@@ -14,6 +15,7 @@ readonly JAR_DIR="$ROOT/.dev/jars"
 readonly INFRA_TIMEOUT=120
 readonly START_TIMEOUT=90
 readonly STOP_TIMEOUT=15
+readonly DOCKER_TIMEOUT=300
 
 # In start order. They are stopped in reverse order.
 readonly SERVICES=(ingestion-service match-service live-gateway prediction-service frontend)
@@ -43,6 +45,10 @@ Usage: ./scripts/dev.sh <command>
   status          show what is running
   logs <name>     follow the log of one service
   restart <name>  build and restart one service
+
+  docker up            build the images and run everything in Docker
+  docker down [--all]  remove the containers of the services; --all also those of the infrastructure
+  docker logs [name]   follow the logs of all containers or of one service
 
 Names: ${SERVICES[*]}
 USAGE
@@ -105,10 +111,37 @@ require_docker() {
         fail "Docker is not reachable. Start Docker Desktop, wait until it is ready, then try again."
 }
 
+# Compose with the containers of the application, which are in the profile "app".
+compose_app() { docker compose --profile app "$@"; }
+
+# Two ingestion services must never run at the same time, so the application runs either as
+# processes or in Docker.
+require_no_app_containers() {
+    local running
+    running="$(compose_app ps --services --status running --status restarting "${SERVICES[@]}")" ||
+        fail "Cannot list the containers."
+    [[ -z $running ]] ||
+        fail "The application runs in Docker. Stop it first with: ./scripts/dev.sh docker down"
+}
+
+require_no_processes() {
+    local name
+    for name in "${SERVICES[@]}"; do
+        if running_pid "$name" >/dev/null; then
+            fail "$name runs as a local process. Stop it first with: ./scripts/dev.sh stop"
+        fi
+    done
+}
+
+require_env_file() {
+    [[ -f $ROOT/.env ]] || fail "No .env file. Create it with: cp .env.example .env"
+}
+
 start_infrastructure() {
     step "Starting the infrastructure"
     require_docker
-    [[ -f $ROOT/.env ]] || fail "No .env file. Create it with: cp .env.example .env"
+    require_env_file
+    require_no_app_containers
     docker compose up -d --wait --wait-timeout "$INFRA_TIMEOUT" || {
         docker compose ps -a
         fail "Not all containers are healthy. See: docker compose logs <service>"
@@ -232,7 +265,7 @@ cmd_stop() {
     if [[ ${1:-} == --all ]]; then
         step "Stopping the infrastructure"
         require_docker
-        docker compose stop
+        compose_app stop
     fi
 }
 
@@ -263,6 +296,8 @@ cmd_logs() {
 cmd_restart() {
     local name=${1:-}
     require_service "$name"
+    # If it already runs as a process, the application is not in Docker.
+    running_pid "$name" >/dev/null || require_no_app_containers
     if ! running_pid "$name" >/dev/null && port_in_use "$name"; then
         fail "Port ${PORTS[$name]} is used by a process that dev.sh did not start. Stop it yourself first."
     fi
@@ -279,6 +314,52 @@ cmd_restart() {
     start_service "$name"
 }
 
+cmd_docker() {
+    case "${1:-}" in
+        up) docker_up ;;
+        down) docker_down "${2:-}" ;;
+        logs) docker_logs "${2:-}" ;;
+        *) fail "Use: docker up, docker down [--all] or docker logs [name]" ;;
+    esac
+}
+
+docker_up() {
+    require_docker
+    require_env_file
+    require_no_processes
+    step "Building the images"
+    compose_app build || fail "The build failed. Containers that already run were not changed."
+    step "Starting the containers"
+    compose_app up -d --wait --wait-timeout "$DOCKER_TIMEOUT" || {
+        compose_app ps -a
+        fail "Not all containers are healthy. See: ./scripts/dev.sh docker logs <name>"
+    }
+    compose_app ps --format 'table {{.Service}}\t{{.Status}}'
+    info ""
+    info "Website  http://localhost:8080"
+}
+
+docker_down() {
+    [[ -z ${1:-} || $1 == --all ]] || fail "Unknown option '$1'. Only --all is allowed."
+    require_docker
+    # Without -v, so the data is always kept.
+    if [[ ${1:-} == --all ]]; then
+        compose_app down
+    else
+        compose_app down "${SERVICES[@]}"
+    fi
+}
+
+docker_logs() {
+    require_docker
+    if [[ -n ${1:-} ]]; then
+        require_service "$1"
+        compose_app logs -f --tail 50 "$1"
+    else
+        compose_app logs -f --tail 50
+    fi
+}
+
 main() {
     cd "$ROOT"
     case "${1:-}" in
@@ -287,6 +368,7 @@ main() {
         status) cmd_status ;;
         logs) cmd_logs "${2:-}" ;;
         restart) cmd_restart "${2:-}" ;;
+        docker) cmd_docker "${@:2}" ;;
         help | -h | --help) usage ;;
         *)
             usage >&2

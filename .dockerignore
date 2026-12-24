@@ -1,0 +1,26 @@
+# The build context of every image is the project root. Nothing here is sent to the Docker builder.
+
+# Secrets and local settings. Images get their settings as environment variables at runtime.
+.env
+.env.*
+
+# Build output and packages: the images build their own.
+**/target/
+**/node_modules/
+frontend/dist/
+**/*.tsbuildinfo
+
+# Not needed in an image. Without the tests, a change in a test does not rebuild an image.
+libs/*/src/test/
+services/*/src/test/
+.git/
+.dev/
+.idea/
+.vscode/
+docs/
+infra/
+scripts/
+**/*.md
+**/Dockerfile
+docker-compose.yml
+.dockerignore

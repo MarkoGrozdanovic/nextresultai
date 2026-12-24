@@ -26,9 +26,11 @@ Existing:
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
   match-service with the predictions from prediction-service, and applies the live updates from
   live-gateway. Not part of the Maven build.
-- `docker-compose.yml`, `.env.example`: local infrastructure for development.
+- `docker-compose.yml`, `.env.example`: local infrastructure for development, and the whole application
+  in the profile `app`.
+- `services/*/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`: the container images.
 - `infra/postgres/init`: script that creates one database and user per service.
-- `scripts/dev.sh`: starts and stops the whole local setup.
+- `scripts/dev.sh`: starts and stops the whole local setup, as processes or in Docker.
 - `docs/adr`: architecture decision records.
 
 Planned, created only when a step asks for them:
@@ -209,12 +211,31 @@ npm run build    # checks the types too
 ./scripts/dev.sh restart <name>  # build and restart one service
 ./scripts/dev.sh stop            # stop the services, keep Docker running
 ./scripts/dev.sh stop --all      # also stop the containers, keep the data
+./scripts/dev.sh docker up       # build the images and run everything in Docker
+./scripts/dev.sh docker down     # remove the service containers; --all also the infrastructure
+./scripts/dev.sh docker logs     # follow all logs, or those of one service
 ```
 
 - Logs, PID files and the running jars are in `.dev/`, which is not in version control.
 - The services run from copies of their jars, so a build never breaks a running service.
 - Add every new service to `SERVICES` and `PORTS` in the script, in start order.
 - The script must stop only processes that it started itself.
+- The application runs as processes or in Docker, never both, because only one ingestion service may
+  run. The script checks this before every start.
+
+## Container rules
+
+See `docs/adr/0011-containers.md`.
+
+- The build context of every image is the project root. `.dockerignore` keeps `.env` and build output out.
+- The Dockerfiles of the Java services differ only in name and port. Change all of them together.
+- Pin the exact version of every base image. Containers never run as root.
+- `application.yml` has the values for local development. `docker-compose.yml` replaces them with
+  environment variables. Never add a Docker profile to a service.
+- Every container of the application has the profile `app`, a health check, a port on `127.0.0.1` only,
+  and `depends_on` with `service_healthy`. A consumer also waits for the service that creates its topics.
+- `frontend/nginx.conf` replaces the Vite proxy. Change the routes in both files together.
+- The images are built without tests, because the tests need Docker. Run `./mvnw verify` first.
 
 ## Local infrastructure
 
@@ -223,6 +244,8 @@ cp .env.example .env         # once, before the first start
 docker compose up -d --wait  # start and wait until everything is healthy
 docker compose ps            # status
 docker compose down          # stop, keep data
+docker compose --profile app up -d --build  # the whole application, on http://localhost:8080
+docker compose --profile app down           # stop all of it, keep data
 docker compose down -v       # stop and delete all data, ask the user first
 ```
 

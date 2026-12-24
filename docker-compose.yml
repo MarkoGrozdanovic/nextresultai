@@ -1,6 +1,18 @@
-# Local development infrastructure. Copy .env.example to .env before the first start.
+# Copy .env.example to .env before the first start.
+#   docker compose up -d                         only the infrastructure, for local development
+#   docker compose --profile app up -d --build   the whole application
 # Ports are published on 127.0.0.1 only, because the default passwords are public.
 name: nextresultai
+
+# Shared by the containers of the application. They start only with the profile "app".
+x-app: &app
+  profiles: [app]
+  restart: unless-stopped
+
+# The JVM may use 75% of this for its heap, see the Dockerfiles.
+x-java-service: &java-service
+  <<: *app
+  mem_limit: 768m
 
 services:
   kafka:
@@ -110,6 +122,111 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # The application. The variables replace the values in each application.yml that are only right
+  # outside Docker. The ports are the same as with scripts/dev.sh, so use one or the other: only one
+  # ingestion service may run.
+
+  ingestion-service:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/ingestion-service/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
+
+  match-service:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/match-service/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      # Creates the topics that this service reads.
+      ingestion-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/match_db
+      MATCH_DB_USER: ${MATCH_DB_USER:?copy .env.example to .env}
+      MATCH_DB_PASSWORD: ${MATCH_DB_PASSWORD:?copy .env.example to .env}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?copy .env.example to .env}
+
+  prediction-service:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/prediction-service/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      # Creates the topics that this service reads.
+      ingestion-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/prediction_db
+      PREDICTION_DB_USER: ${PREDICTION_DB_USER:?copy .env.example to .env}
+      PREDICTION_DB_PASSWORD: ${PREDICTION_DB_PASSWORD:?copy .env.example to .env}
+
+  live-gateway:
+    <<: *java-service
+    build:
+      context: .
+      dockerfile: services/live-gateway/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+      # Create the topics that this service reads. If a topic is missing at the start, Kafka clients
+      # look for it again only after 5 minutes.
+      ingestion-service:
+        condition: service_healthy
+      prediction-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # The website in Docker, by both of its names, and the Vite dev server.
+      NEXTRESULTAI_LIVEGATEWAY_ALLOWEDORIGINS: http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173
+
+  frontend:
+    <<: *app
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    depends_on:
+      match-service:
+        condition: service_healthy
+      prediction-service:
+        condition: service_healthy
+      live-gateway:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   kafka-data:

@@ -29,6 +29,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/api-gateway` | Single entry point for the frontend | planned |
 | `frontend` | Web application | in use |
 | `infra` | Setup files for the local infrastructure | in use |
+| `services/*/Dockerfile`, `frontend/Dockerfile` | Container images, started with Docker Compose | in use |
 | `deploy` | Kubernetes and Helm files | planned |
 
 Architecture decisions are recorded in [docs/adr](docs/adr).
@@ -36,7 +37,7 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 ## Tech stack
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
-WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose,
+WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose, nginx,
 React with TypeScript, Vite, Vitest
 
 **Planned:** Keycloak, Spring Cloud Gateway, Spring AI, GitHub Actions, Kubernetes with Helm
@@ -54,7 +55,42 @@ On Windows, use `mvnw.cmd` instead of `./mvnw`.
 
 The frontend is built separately, see [Open the website](#open-the-website).
 
-## Start everything with one command
+## Run everything in Docker
+
+The quickest way to see the application. You need only Docker with Docker Compose, no JDK and no
+Node.js:
+
+```bash
+cp .env.example .env         # once
+docker compose --profile app up -d --build
+```
+
+Then open <http://localhost:8080>. The first build downloads the base images and all libraries, so it
+can take 10 minutes or more. Later ones are much faster. The command returns when every container has
+started, in the right order.
+
+| Command | What it does |
+| --- | --- |
+| `docker compose --profile app ps` | Shows the state and health of every container |
+| `docker compose --profile app logs -f match-service` | Follows the log of one service |
+| `docker compose --profile app up -d --build` | Builds again after a code change, and replaces only what changed |
+| `docker compose --profile app down` | Stops and removes all containers. The data is kept |
+
+Without `--profile app`, Compose sees only the infrastructure: `docker compose up -d` starts Kafka,
+Kafka UI, PostgreSQL and Redis for [local development](#start-everything-for-development), and
+`docker compose down` leaves the containers of the application running.
+
+nginx serves the website on port 8080 and forwards `/api` and `/ws` to the services. They are also
+reachable directly, on the same ports as in development: 8081 to 8084. All ports are open only on your
+own machine. Run the application either in Docker or with `scripts/dev.sh start`, never both: they use
+the same data, and only one ingestion service may run.
+
+On Linux or WSL, `./scripts/dev.sh docker up`, `docker down` and `docker logs [name]` do the same and check
+this for you. There, `docker down` keeps the infrastructure running, and `docker down --all` does not.
+
+The images are described in [ADR 11](docs/adr/0011-containers.md).
+
+## Start everything for development
 
 On Linux or WSL, `scripts/dev.sh` starts the infrastructure, builds the project, and runs all
 services and the website in the background. You need Docker, JDK 21 and
@@ -339,4 +375,5 @@ then apply the updates.
 Clients can only subscribe. One that sends a message is disconnected.
 
 Only websites listed in `nextresultai.live-gateway.allowed-origins` may connect. The default is
-`http://localhost:5173`, the Vite dev server. Separate several origins with commas.
+`http://localhost:5173`, the Vite dev server. Separate several origins with commas. In Docker,
+`docker-compose.yml` also allows port 8080.

@@ -1,5 +1,7 @@
 # NextResultAI
 
+[![CI](https://github.com/MarkoGrozdanovic/nextresultai/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MarkoGrozdanovic/nextresultai/actions/workflows/ci.yml?query=branch%3Amain)
+
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, the live
 > gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
@@ -38,9 +40,9 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
 WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose, nginx,
-React with TypeScript, Vite, Vitest
+React with TypeScript, Vite, Vitest, GitHub Actions
 
-**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, GitHub Actions, Kubernetes with Helm
+**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, Kubernetes with Helm
 
 ## How to build
 
@@ -89,6 +91,35 @@ On Linux or WSL, `./scripts/dev.sh docker up`, `docker down` and `docker logs [n
 this for you. There, `docker down` keeps the infrastructure running, and `docker down --all` does not.
 
 The images are described in [ADR 11](docs/adr/0011-containers.md).
+
+## CI/CD
+
+[GitHub Actions](.github/workflows/ci.yml) checks every pull request and every push to `main`:
+
+| Job | What it does |
+| --- | --- |
+| Backend | Builds all Java modules and runs all tests, with Kafka, Redis and PostgreSQL in containers |
+| Frontend | Runs ESLint and the tests, checks the types and builds the website |
+| Docker | Builds the five container images, only after both other jobs have passed |
+
+A pull request only builds the images. A push to `main` also publishes them to GitHub Container Registry,
+with the tags `latest` and the short commit sha:
+
+```
+ghcr.io/markogrozdanovic/nextresultai-ingestion-service
+ghcr.io/markogrozdanovic/nextresultai-match-service
+ghcr.io/markogrozdanovic/nextresultai-prediction-service
+ghcr.io/markogrozdanovic/nextresultai-live-gateway
+ghcr.io/markogrozdanovic/nextresultai-frontend
+```
+
+A new push cancels the older run of the same pull request or of `main`. If the backend tests fail, their
+reports are attached to the run for 7 days. There is no automatic deployment yet.
+
+[Dependabot](.github/dependabot.yml) looks for updates of Maven and npm packages, GitHub Actions and
+base images every week, and groups them into few pull requests.
+
+The reasons are in [ADR 12](docs/adr/0012-ci-cd.md).
 
 ## Start everything for development
 
@@ -295,9 +326,8 @@ team has played a few matches. The model and its limits are described in
 
 ## Open the website
 
-You need Node.js 24.15 or newer (22.22.2 or newer also works for version 22). Start the ingestion
-service, the match service, the prediction service and the live gateway first, then the frontend in
-another terminal:
+You need Node.js 26 or newer. Start the ingestion service, the match service, the prediction service and
+the live gateway first, then the frontend in another terminal:
 
 ```bash
 cd frontend

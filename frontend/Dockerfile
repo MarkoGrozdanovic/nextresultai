@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: the project root, like all images of this project.
 
-FROM node:24.24.0-alpine3.24 AS build
+FROM node:26.15.1-alpine3.24 AS build
 WORKDIR /build
 # The packages are installed again only when these two files change.
 COPY frontend/package.json frontend/package-lock.json ./

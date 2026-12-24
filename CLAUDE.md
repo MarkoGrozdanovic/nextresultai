@@ -31,6 +31,8 @@ Existing:
 - `services/*/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`: the container images.
 - `infra/postgres/init`: script that creates one database and user per service.
 - `scripts/dev.sh`: starts and stops the whole local setup, as processes or in Docker.
+- `.github/workflows/ci.yml`: tests everything, and publishes the images on `main`.
+- `.github/dependabot.yml`: weekly dependency updates.
 - `docs/adr`: architecture decision records.
 
 Planned, created only when a step asks for them:
@@ -236,6 +238,20 @@ See `docs/adr/0011-containers.md`.
   and `depends_on` with `service_healthy`. A consumer also waits for the service that creates its topics.
 - `frontend/nginx.conf` replaces the Vite proxy. Change the routes in both files together.
 - The images are built without tests, because the tests need Docker. Run `./mvnw verify` first.
+
+## CI/CD rules
+
+See `docs/adr/0012-ci-cd.md`.
+
+- `ci.yml` runs the same commands as local development. Never add a check that works only in CI.
+- Only a push to `main` publishes images. Every job has the least permissions that it needs.
+- Add every new service to the matrix of the `docker` job. Tell the user to add the new check to the branch
+  rule on GitHub. The job names are the names of the required checks, so do not rename them without need.
+- The Java version in `ci.yml` must equal `java.version` in `pom.xml`. CI reads the Node.js
+  major version from `frontend/.nvmrc`. Change it together with `frontend/Dockerfile` and `engines` in
+  `package.json`.
+- Name actions by major version. Use only actions of GitHub and Docker.
+- Validate a changed workflow with `actionlint`.
 
 ## Local infrastructure
 

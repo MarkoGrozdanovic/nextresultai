@@ -269,15 +269,19 @@ npm install    # once, and after changes in package.json
 npm run dev
 ```
 
-Open <http://localhost:5173>. The page shows the live matches and all matches of today in your time
-zone. Scores, clocks and statuses change on screen as the live gateway pushes them. The header shows
-**Connecting…** until the first connect, **Connected** while the page is connected to the gateway,
-and **Reconnecting…** after the connection was lost. Without a connection, the page loads the
-matches every 30 seconds instead, and it reconnects by itself.
+Open <http://localhost:5173>. The page shows the live matches first, then the other matches of the day by
+league, in your time zone. The sidebar filters by live matches, sport or league, the search by team or
+league, and the date strip changes the day. Scores, clocks and statuses change on screen as the live
+gateway pushes them. The dot in the top right corner shows the connection, with a tooltip:
+**Connecting…** until the first connect, **Connected**, or **Reconnecting…** after the connection was
+lost. Without a connection, the page loads the matches every 30 seconds instead, and it reconnects by
+itself.
 
-Every live card shows the win probability of both teams, which moves during the match, and the
-expected final score. Upcoming matches show their favorite, for example **MCI 58%**. Without the
-prediction service, the page works as before and only these parts are missing.
+The thin line under a match shows the chances of a home win, a draw and an away win. It moves during the
+match. Upcoming matches show the chance of their favorite. Click a match, or use the arrow keys and Enter,
+for the details: the win probability in numbers, the expected final score and how the home team's chance
+changed over time. Esc closes them, and `/` jumps to the search. Without the prediction service, the page
+works as before and only these parts are missing.
 
 The dev server forwards `/api/predictions` to the prediction service on port 8084, the rest of `/api`
 to the match service on port 8082, and `/ws` to the live gateway on port 8083.

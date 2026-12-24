@@ -3,7 +3,8 @@ import type { LeagueMatches, Match } from './api/matches';
 
 export interface MatchData {
   live: LeagueMatches[];
-  today: Match[];
+  /** The matches of the selected day, sorted by kickoff. */
+  day: Match[];
 }
 
 /**
@@ -48,6 +49,6 @@ export function patchMatches(data: MatchData, update: LiveMatchUpdate): MatchDat
     };
   };
   const live = data.live.map((league) => ({ ...league, matches: league.matches.map(patch) }));
-  const today = data.today.map(patch);
-  return found ? { live, today } : data;
+  const day = data.day.map(patch);
+  return found ? { live, day } : data;
 }

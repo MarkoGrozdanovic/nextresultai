@@ -1,34 +1,40 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
-import type { Match, Team } from '../api/matches';
+import { memo, useEffect, useRef } from 'react';
+import type { Match } from '../api/matches';
 import type { Prediction } from '../api/predictions';
-import { favorite } from '../predictions';
-import { teamColor, teamCode } from '../team';
+import { formatTime } from '../format';
+import { isInPlay } from '../listing';
+import { favorite, outcomePercents } from '../predictions';
+import { clockText, finishedWinner } from '../status';
+import { Monogram } from './Monogram';
+import { ProbabilityLine } from './ProbabilityLine';
 import { Score } from './Score';
-import { StatusChip } from './StatusChip';
-
-// The site is in English, so the format is fixed. The time zone is the one of the browser.
-const kickoffFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-export function formatKickoff(kickoff: string): string {
-  return kickoffFormat.format(new Date(kickoff));
-}
 
 /** Tells that a match came on the screen. The returned function tells that it left. */
 export type WatchVisible = (matchId: string) => () => void;
 
 interface Props {
   match: Match;
-  /** Shown only before the match starts. Without it, the row has no hint. */
-  prediction?: Prediction;
+  /** Shown before and during the match. Without it, the row only has no line and no favorite. */
+  prediction?: Prediction | undefined;
+  selected?: boolean;
+  /** Names the league above the teams, for a list that mixes leagues. */
+  showLeague?: boolean;
+  onSelect: (matchId: string) => void;
   onUpcomingVisible?: WatchVisible | undefined;
 }
 
-/**
- * One match on the timeline. The four cells are always home, score, away and status. The CSS places
- * them: a match without a score shows its kickoff on the time rail, one with a score shows its status
- * there. An upcoming match can have a fifth cell with its favorite.
- */
-export function MatchRow({ match, prediction, onUpcomingVisible }: Props) {
+/** The id of the row's button, which gets the focus back when the detail panel closes. */
+export const rowId = (matchId: string) => `match-${matchId}`;
+
+/** One match. The whole row is a button that opens the details. */
+export const MatchRow = memo(function MatchRow({
+  match,
+  prediction,
+  selected = false,
+  showLeague = false,
+  onSelect,
+  onUpcomingVisible,
+}: Props) {
   const upcoming = match.status === 'SCHEDULED';
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -38,37 +44,76 @@ export function MatchRow({ match, prediction, onUpcomingVisible }: Props) {
     return whileOnScreen(row.current, () => onUpcomingVisible(match.id));
   }, [upcoming, onUpcomingVisible, match.id]);
 
-  const hasScore = match.homeScore !== null && match.awayScore !== null;
-  const classes = ['match', hasScore ? 'has-score' : 'no-score', `is-${match.status.toLowerCase()}`];
+  const forecast = upcoming || isInPlay(match) ? prediction : undefined;
+  const hint = upcoming && forecast ? favorite(forecast, match.sport) : undefined;
   const winner = finishedWinner(match);
-  if (winner) {
-    classes.push(`winner-${winner}`);
-  }
   return (
-    <li ref={row} className={classes.join(' ')}>
-      <TeamName team={match.home} side="home" />
-      <span className="score">
-        {match.homeScore !== null && match.awayScore !== null ? (
-          <Score home={match.homeScore} away={match.awayScore} />
-        ) : (
-          <time dateTime={match.kickoff}>{formatKickoff(match.kickoff)}</time>
-        )}
-      </span>
-      <TeamName team={match.away} side="away" />
-      <span className="status">
-        <StatusChip match={match} />
-      </span>
-      {upcoming && prediction && <FavoriteHint match={match} prediction={prediction} />}
+    <li ref={row} className={`match is-${match.status.toLowerCase()}`}>
+      <button
+        type="button"
+        id={rowId(match.id)}
+        className="match-button"
+        aria-current={selected ? 'true' : undefined}
+        onClick={() => onSelect(match.id)}
+      >
+        <MatchTime match={match} />
+        <span className="match-body">
+          {showLeague && (
+            <span className="match-league">
+              {match.league.name} <span aria-hidden="true">·</span> {match.league.country}
+            </span>
+          )}
+          {(['home', 'away'] as const).map((side) => (
+            <span key={side} className={winner && winner !== side ? 'team is-loser' : 'team'}>
+              <Monogram name={match[side].name} />
+              <span className="team-name">{match[side].name}</span>
+              <TeamValue
+                score={side === 'home' ? match.homeScore : match.awayScore}
+                chance={hint?.side === side ? hint.label : undefined}
+              />
+            </span>
+          ))}
+        </span>
+        {forecast && <ProbabilityLine parts={outcomePercents(forecast, match.sport)} />}
+      </button>
     </li>
+  );
+});
+
+/** The score of a team, or its chance to win if it is the favorite of an upcoming match. */
+function TeamValue({ score, chance }: { score: number | null; chance: string | undefined }) {
+  if (score !== null) {
+    return <Score value={score} />;
+  }
+  return chance === undefined ? null : (
+    <span className="favorite" title="Chance to win">
+      <span className="visually-hidden">favorite </span>
+      {chance}
+    </span>
   );
 }
 
-function FavoriteHint({ match, prediction }: { match: Match; prediction: Prediction }) {
-  const { side, percent } = favorite(prediction, match.sport);
-  const name = match[side].name;
+/** The clock while the match is in play, otherwise the kickoff and how the match stands. */
+function MatchTime({ match }: { match: Match }) {
+  if (isInPlay(match)) {
+    // A basketball clock like "Q2 04:31" has two parts, one for each line.
+    const [first, ...rest] = clockText(match).split(' ');
+    return (
+      <span className="match-time is-live">
+        <span>
+          <span className="visually-hidden">Live </span>
+          {first}
+        </span>
+        {rest.length > 0 && <span className="match-status"> {rest.join(' ')}</span>}
+      </span>
+    );
+  }
   return (
-    <span className="hint" title={`${name} wins with a chance of ${percent}%`}>
-      {teamCode(name)} <b>{percent}%</b>
+    <span className="match-time">
+      <time dateTime={match.kickoff}>{formatTime(match.kickoff)}</time>
+      {match.status !== 'SCHEDULED' && (
+        <span className="match-status"> {clockText(match)}</span>
+      )}
     </span>
   );
 }
@@ -90,26 +135,4 @@ function whileOnScreen(element: Element, enter: () => () => void): () => void {
     observer.disconnect();
     leave?.();
   };
-}
-
-function TeamName({ team, side }: { team: Team; side: 'home' | 'away' }) {
-  const style = { '--team-color': teamColor(team.name) } as CSSProperties;
-  return (
-    <span className={`team ${side}`} style={style}>
-      <span className="team-name" title={team.name}>
-        {team.name}
-      </span>
-    </span>
-  );
-}
-
-/** The side that won a finished match, or undefined for a draw and for every other status. */
-export function finishedWinner(match: Match): 'home' | 'away' | undefined {
-  if (match.status !== 'FINISHED' || match.homeScore === null || match.awayScore === null) {
-    return undefined;
-  }
-  if (match.homeScore === match.awayScore) {
-    return undefined;
-  }
-  return match.homeScore > match.awayScore ? 'home' : 'away';
 }

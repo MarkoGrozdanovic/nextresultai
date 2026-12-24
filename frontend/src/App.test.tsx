@@ -1,15 +1,17 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { LiveMatchUpdate, PredictionEvent } from './api/live';
 import type { Match } from './api/matches';
 import type { Prediction } from './api/predictions';
 import { App } from './App';
 import { FakeIntersectionObserver, scrollIntoView, scrollOut } from './testIntersectionObserver';
+import { stubMatchMedia } from './testMatchMedia';
 import { testMatch } from './testMatch';
 import { testPrediction } from './testPrediction';
 import { Client, connectStomp, disconnectStomp, sendStomp } from './testStompClient';
-import { REFRESH_INTERVAL_MS } from './useMatches';
+import { REFRESH_INTERVAL_MS, RELOAD_INTERVAL_MS } from './useMatches';
 import { COLLECT_MS } from './usePredictions';
+import { DRAWER, FULL_SCREEN_PANEL } from './useMediaQuery';
 
 vi.mock('@stomp/stompjs', () => import('./testStompClient'));
 
@@ -19,6 +21,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal('fetch', fetchMock);
   vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+  stubMatchMedia();
+  vi.stubGlobal('scrollTo', vi.fn());
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -41,6 +45,9 @@ function serverHasOneLiveMatch() {
 function serverHas(today: Match[], predictions: Prediction[] | null) {
   const live = today.filter((match) => match.status === 'LIVE');
   fetchMock.mockImplementation(async (url) => {
+    if (url.endsWith('/timeline')) {
+      return Response.json([]);
+    }
     if (url.startsWith('/api/predictions')) {
       const ids = new URL(url, location.href).searchParams.get('matchIds')?.split(',');
       return predictions
@@ -112,6 +119,19 @@ function serverIsDown() {
   fetchMock.mockImplementation(async () => new Response(null, { status: 500 }));
 }
 
+/** The rows of the matches, as the text that a screen reader finds in them. */
+function rows(): (string | null)[] {
+  return screen.queryAllByRole('button', { name: /Arsenal|Lakers|Bayern/ }).map((row) => row.textContent);
+}
+
+function scoreOf(row: HTMLElement): (string | null)[] {
+  return [...row.querySelectorAll('.score')].map((score) => score.textContent);
+}
+
+function liveRow(): HTMLElement {
+  return screen.getByRole('button', { name: /Arsenal/ });
+}
+
 async function passTime(ms: number) {
   await act(() => vi.advanceTimersByTimeAsync(ms));
 }
@@ -119,31 +139,15 @@ async function passTime(ms: number) {
 test('shows a loading message, then the live matches and the matches of today', async () => {
   serverHasOneLiveMatch();
   render(<App />);
-  expect(screen.getByRole('status').textContent).toBe('Loading matches…');
+  expect(screen.getByText('Loading matches…')).toBeDefined();
 
   await passTime(0);
 
-  expect(screen.queryByRole('status')).toBeNull();
-  expect(screen.getAllByText('2 - 1')).toHaveLength(2);
+  expect(screen.queryByText('Loading matches…')).toBeNull();
+  expect(scoreOf(liveRow())).toEqual(['2', '1']);
   expect(requests('/api/matches')).toEqual([
     '/api/matches/live',
     '/api/matches?tz=Europe/Belgrade',
-  ]);
-});
-
-test('loads the matches of the selected sport', async () => {
-  serverHasOneLiveMatch();
-  render(<App />);
-  await passTime(0);
-  fetchMock.mockClear();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Basketball' }));
-  expect(screen.getByRole('status')).toBeDefined();
-  await passTime(0);
-
-  expect(requests('/api/matches')).toEqual([
-    '/api/matches/live?sport=BASKETBALL',
-    '/api/matches?sport=BASKETBALL&tz=Europe/Belgrade',
   ]);
 });
 
@@ -157,7 +161,7 @@ test('shows an error and recovers with the next refresh', async () => {
   await passTime(REFRESH_INTERVAL_MS);
 
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getAllByText('2 - 1')).toHaveLength(2);
+  expect(scoreOf(liveRow())).toEqual(['2', '1']);
 });
 
 test('keeps the old matches when a refresh fails', async () => {
@@ -169,21 +173,20 @@ test('keeps the old matches when a refresh fails', async () => {
   await passTime(REFRESH_INTERVAL_MS);
 
   expect(screen.getByRole('alert').textContent).toContain('older data');
-  expect(screen.getAllByText('2 - 1')).toHaveLength(2);
+  expect(scoreOf(liveRow())).toEqual(['2', '1']);
 });
 
-test('patches a new score into both lists, and it flashes', async () => {
+test('patches a new score into the row, and only the changed score flashes', async () => {
   serverHasOneLiveMatch();
   await renderConnected();
 
   push(liveUpdate({ homeScore: 3, awayScore: 1, clock: "71'" }));
 
-  const scores = screen.getAllByText('3 - 1');
-  expect(scores).toHaveLength(2);
-  for (const score of scores) {
-    expect(score.className).toContain('flash');
-  }
-  expect(screen.getAllByText("71'")).toHaveLength(2);
+  expect(scoreOf(liveRow())).toEqual(['3', '1']);
+  const [home, away] = liveRow().querySelectorAll('.score');
+  expect(home?.className).toContain('flash');
+  expect(away?.className).not.toContain('flash');
+  expect(within(liveRow()).getByText("71'")).toBeDefined();
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -193,8 +196,7 @@ test('ignores an update of a match that is not on the page', async () => {
 
   push(liveUpdate({ matchId: 'sim:999', homeScore: 5, awayScore: 5 }));
 
-  expect(screen.queryByText('5 - 5')).toBeNull();
-  expect(screen.getAllByText('2 - 1')).toHaveLength(2);
+  expect(scoreOf(liveRow())).toEqual(['2', '1']);
 });
 
 test('loads both lists again when a match starts', async () => {
@@ -208,6 +210,30 @@ test('loads both lists again when a match starts', async () => {
     '/api/matches/live',
     '/api/matches?tz=Europe/Belgrade',
   ]);
+});
+
+test('loads the lists at most once per interval when many matches start and end', async () => {
+  serverHasOneLiveMatch();
+  await renderConnected();
+
+  for (let i = 0; i < 100; i++) {
+    push(liveUpdate({ matchId: `sim:${i}`, type: i % 2 ? 'MATCH_STARTED' : 'MATCH_FINISHED' }));
+    await passTime(10);
+  }
+  // The first event loads both lists at once, the others wait.
+  expect(requests('/api/matches')).toHaveLength(2);
+
+  // The load at the end of the interval shows what the last events changed.
+  serverHas([testMatch({ status: 'LIVE', homeScore: 4, awayScore: 1 })], []);
+  await passTime(RELOAD_INTERVAL_MS - 1_001);
+  expect(requests('/api/matches')).toHaveLength(2);
+  await passTime(1);
+  expect(requests('/api/matches')).toHaveLength(4);
+  expect(scoreOf(liveRow())).toEqual(['4', '1']);
+
+  // Without new events, nothing is loaded again.
+  await passTime(3 * RELOAD_INTERVAL_MS);
+  expect(requests('/api/matches')).toHaveLength(4);
 });
 
 test('says connecting until the first connect, even if the first attempt fails', async () => {
@@ -253,35 +279,34 @@ test('polls only while the live gateway is not connected', async () => {
   expect(requests('/api/matches')).toHaveLength(4);
 });
 
-test('shows a skeleton until the prediction is loaded, then the win probability', async () => {
-  serverHas([liveMatch], [testPrediction()]);
-  render(<App />);
-  await passTime(0);
-
-  expect(requests('/api/predictions')).toEqual(['/api/predictions?matchIds=sim:1']);
-  expect(screen.getByText('Win probability')).toBeDefined();
-  expect(screen.getByText('50%')).toBeDefined();
-});
-
-test('keeps the skeleton and shows no error when the predictions cannot be loaded', async () => {
+test('a live row works without predictions, and shows no error', async () => {
   serverHas([liveMatch], null);
-  const { container } = render(<App />);
-  await passTime(0);
-
-  expect(container.querySelector('.skeleton-bar.probability')).not.toBeNull();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getAllByText('2 - 1')).toHaveLength(2);
-});
-
-test('patches a pushed prediction into the card without a request', async () => {
-  serverHas([liveMatch], [testPrediction()]);
   await renderConnected();
 
-  sendStomp('/topic/predictions/live', JSON.stringify(predictionEvent({})));
+  expect(liveRow().querySelector('.probability-line')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(scoreOf(liveRow())).toEqual(['2', '1']);
+});
 
-  expect(screen.getByText('90%')).toBeDefined();
-  expect(screen.getByText('3–1')).toBeDefined();
-  expect(fetchMock).not.toHaveBeenCalled();
+test('patches a pushed prediction into the row and the open panel', async () => {
+  serverHas([liveMatch], [testPrediction()]);
+  await renderConnected();
+  fireEvent.click(liveRow());
+  await passTime(0);
+  const panel = within(screen.getByRole('dialog'));
+  expect(panel.getByText('50%', { selector: '.chances b' })).toBeDefined();
+
+  sendStomp(
+    '/topic/predictions/live',
+    JSON.stringify(predictionEvent({ homeWin: 0.95, draw: 0.045, awayWin: 0.005 })),
+  );
+  await passTime(0);
+
+  expect(panel.getByText('95%', { selector: '.chances b' })).toBeDefined();
+  expect(panel.getByText('<1%')).toBeDefined();
+  expect(panel.getByText('3–1')).toBeDefined();
+  const home = liveRow().querySelector<HTMLElement>('.segment.home');
+  expect(home?.style.flexGrow).toBe('95');
 });
 
 test('loads the predictions of the live matches again after a reconnect', async () => {
@@ -308,7 +333,7 @@ test('loads the favorites with one request, only for the upcoming matches on the
   await passTime(COLLECT_MS);
 
   expect(requests('/api/predictions')).toEqual(['/api/predictions?matchIds=sim:2,sim:3']);
-  expect(first?.textContent).toContain('ARS 50%');
+  expect(first?.textContent).toContain('favorite 50%');
   expect(third?.textContent).not.toContain('%');
 
   // Known ones are not loaded again when they come back.
@@ -316,4 +341,189 @@ test('loads the favorites with one request, only for the upcoming matches on the
   scrollIntoView(first, third);
   await passTime(COLLECT_MS);
   expect(requests('/api/predictions').slice(1)).toEqual(['/api/predictions?matchIds=sim:4']);
+});
+
+describe('filters', () => {
+  const nba = { id: 'sim:nba', name: 'NBA', country: 'USA' };
+  const bundesliga = { id: 'sim:78', name: 'Bundesliga', country: 'Germany' };
+  const lakers = testMatch({
+    id: 'sim:2',
+    sport: 'BASKETBALL',
+    league: nba,
+    home: { id: 'sim:lal', name: 'Los Angeles Lakers' },
+    away: { id: 'sim:bos', name: 'Boston Celtics' },
+  });
+  const bayern = testMatch({
+    id: 'sim:3',
+    league: bundesliga,
+    home: { id: 'sim:fcb', name: 'Bayern München' },
+    away: { id: 'sim:bvb', name: 'Borussia Dortmund' },
+  });
+
+  async function renderAll() {
+    serverHas([liveMatch, lakers, bayern], []);
+    await renderConnected();
+  }
+
+  const sidebar = () => within(screen.getByRole('navigation', { name: 'Filter matches' }));
+  const filter = (name: RegExp) => fireEvent.click(sidebar().getByRole('button', { name }));
+  const search = (text: string) =>
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: text } });
+
+  test('the sidebar shows leagues by country with counts and a dot for live ones', async () => {
+    await renderAll();
+
+    const names = sidebar()
+      .getAllByRole('button')
+      .map((entry) => entry.textContent);
+    expect(names).toEqual([
+      'Live1 matches',
+      'All matches3 matches',
+      'Football2 matches',
+      'Basketball1 matches',
+      'Premier League1 matches',
+      'Bundesliga1 matches',
+      'NBA1 matches',
+    ]);
+    expect(sidebar().getAllByRole('img', { name: 'Live now' })).toHaveLength(1);
+    expect(sidebar().getByRole('region', { name: 'Germany' }).textContent).toContain('Bundesliga');
+  });
+
+  test('a sport, a league and live filter the list without a request', async () => {
+    await renderAll();
+    expect(rows()).toHaveLength(3);
+
+    filter(/^Basketball ?\d/);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Lakers');
+    expect(sidebar().getByRole('button', { current: true }).textContent).toContain('Basketball');
+
+    filter(/Bundesliga/);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Bundesliga');
+    expect(rows()[0]).toContain('Bayern');
+
+    filter(/^Live/);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain('Arsenal');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('the search finds teams and leagues, without accents and case', async () => {
+    await renderAll();
+
+    search('munchen');
+    expect(rows()).toHaveLength(1);
+    search('NBA');
+    expect(rows()[0]).toContain('Lakers');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('a search without a result in one league can be repeated in all', async () => {
+    await renderAll();
+    filter(/Bundesliga/);
+    search('lakers');
+    expect(rows()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search all matches' }));
+    expect(rows()).toHaveLength(1);
+  });
+
+  test('the date strip loads another day, and Live goes back to today', async () => {
+    vi.setSystemTime(new Date('2026-12-21T12:00:00Z'));
+    await renderAll();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Yesterday/ }));
+    expect(screen.getByText('Loading matches…')).toBeDefined();
+    await passTime(0);
+    expect(requests('/api/matches')).toEqual([
+      '/api/matches/live',
+      '/api/matches?date=2026-12-20&tz=Europe/Belgrade',
+    ]);
+
+    filter(/^Live/);
+    await passTime(0);
+    expect(requests('/api/matches').at(-1)).toBe('/api/matches?tz=Europe/Belgrade');
+  });
+
+  test('on a phone the sidebar is a drawer that closes after a choice and with Escape', async () => {
+    stubMatchMedia(DRAWER);
+    await renderAll();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const menu = screen.getByRole('button', { name: 'Open menu' });
+
+    fireEvent.click(menu);
+    const drawer = within(screen.getByRole('dialog', { name: 'Filter matches' }));
+    fireEvent.click(drawer.getByRole('button', { name: /NBA/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(rows()).toHaveLength(1);
+    expect(document.activeElement).toBe(menu);
+
+    fireEvent.click(menu);
+    fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('the arrow keys move through the matches', async () => {
+    await renderAll();
+    const all = screen.getAllByRole('button', { name: /Arsenal|Lakers|Bayern/ });
+    all[0]?.focus();
+    fireEvent.keyDown(all[0] as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(all[1]);
+    fireEvent.keyDown(all[1] as HTMLElement, { key: 'Home' });
+    expect(document.activeElement).toBe(all[0]);
+  });
+});
+
+describe('detail panel', () => {
+  // jsdom knows only the attribute.
+  const isInert = () => document.querySelector('main')?.hasAttribute('inert');
+
+  test('opens with a click, takes the focus, and gives it back on Escape', async () => {
+    serverHas([liveMatch], [testPrediction()]);
+    await renderConnected();
+
+    fireEvent.click(liveRow());
+    const panel = screen.getByRole('dialog', { name: 'Arsenal against Chelsea' });
+    expect(document.activeElement).toBe(panel);
+    expect(liveRow().getAttribute('aria-current')).toBe('true');
+    expect(isInert()).toBe(false);
+
+    fireEvent.keyDown(panel, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(liveRow());
+  });
+
+  test('Escape in the search clears the text first and keeps the panel', async () => {
+    serverHasOneLiveMatch();
+    await renderConnected();
+    fireEvent.click(liveRow());
+    const search = screen.getByRole('textbox');
+    fireEvent.change(search, { target: { value: 'ars' } });
+
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect((search as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('dialog')).toBeDefined();
+  });
+
+  test('covers the page on a phone, so nothing behind it can get the focus', async () => {
+    stubMatchMedia(DRAWER, FULL_SCREEN_PANEL);
+    serverHasOneLiveMatch();
+    await renderConnected();
+
+    fireEvent.click(liveRow());
+    expect(screen.getByRole('dialog').getAttribute('aria-modal')).toBe('true');
+    expect(isInert()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    expect(isInert()).toBe(false);
+  });
+
+  test('shows a goal in the panel too', async () => {
+    serverHasOneLiveMatch();
+    await renderConnected();
+    fireEvent.click(liveRow());
+
+    push(liveUpdate({ homeScore: 3 }));
+    expect(scoreOf(screen.getByRole('dialog'))).toEqual(['3', '1']);
+  });
 });

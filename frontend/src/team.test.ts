@@ -1,21 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { initials, teamCode, teamColor, teamHue } from './team';
-
-describe('initials', () => {
-  test.each([
-    ['Arsenal', 'AR'],
-    ['Manchester United', 'MU'],
-    ['FC Barcelona', 'BA'],
-    ['Paris Saint-Germain', 'PS'],
-    ['Real Madrid CF', 'RM'],
-    ['1. FC Köln', 'KÖ'],
-    ['Ölympiakos', 'ÖL'],
-    ['FC', 'FC'],
-    ['', '?'],
-  ])('of %s is %s', (name, expected) => {
-    expect(initials(name)).toBe(expected);
-  });
-});
+import { teamCode, teamColor, teamHue } from './team';
 
 describe('team code', () => {
   test.each([
@@ -67,7 +51,7 @@ describe('team code', () => {
   });
 });
 
-describe('monogram color', () => {
+describe('team color', () => {
   test('is the same for the same team, also with other spacing or case', () => {
     expect(teamColor('Aston Villa')).toBe(teamColor('Aston Villa'));
     expect(teamColor(' aston villa ')).toBe(teamColor('Aston Villa'));
@@ -88,6 +72,6 @@ describe('monogram color', () => {
   });
 
   test('keeps the lightness fixed and changes only the hue', () => {
-    expect(teamColor('Arsenal')).toBe(`oklch(0.46 0.13 ${teamHue('Arsenal')})`);
+    expect(teamColor('Arsenal')).toBe(`oklch(0.7 0.13 ${teamHue('Arsenal')})`);
   });
 });

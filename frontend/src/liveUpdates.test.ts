@@ -22,14 +22,14 @@ function update(overrides: Partial<LiveMatchUpdate> = {}): LiveMatchUpdate {
 
 const live = testMatch({ status: 'LIVE', homeScore: 0, awayScore: 0, clock: "44'" });
 const other = testMatch({ id: 'sim:2' });
-const data: MatchData = { live: [{ league: live.league, matches: [live] }], today: [live, other] };
+const data: MatchData = { live: [{ league: live.league, matches: [live] }], day: [live, other] };
 
 test('patches score, status and clock of the match in both lists', () => {
   const patched = patchMatches(data, update());
 
   const expected = { ...live, homeScore: 1, awayScore: 0, status: 'HALFTIME', clock: null };
   expect(patched.live[0]?.matches).toEqual([expected]);
-  expect(patched.today).toEqual([expected, other]);
+  expect(patched.day).toEqual([expected, other]);
 });
 
 test('returns the same data for a match that is on no list', () => {

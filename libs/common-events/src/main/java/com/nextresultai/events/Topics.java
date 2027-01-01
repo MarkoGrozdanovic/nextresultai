@@ -17,6 +17,9 @@ public final class Topics {
     /** Changes of the live predictions, as {@link PredictionEvent}. */
     public static final String PREDICTION_EVENTS = "prediction-events";
 
+    /** New and deleted comments, as {@link CommentEvent}. */
+    public static final String COMMENT_EVENTS = "comment-events";
+
     private Topics() {
     }
 

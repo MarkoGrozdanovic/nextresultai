@@ -85,6 +85,8 @@ jobs:
             dockerfile: services/match-service/Dockerfile
           - service: prediction-service
             dockerfile: services/prediction-service/Dockerfile
+          - service: comment-service
+            dockerfile: services/comment-service/Dockerfile
           - service: live-gateway
             dockerfile: services/live-gateway/Dockerfile
           - service: frontend

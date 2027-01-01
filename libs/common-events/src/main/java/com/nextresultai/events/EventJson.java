@@ -6,7 +6,7 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Converts match events, match snapshots and prediction events to JSON and back.
+ * Converts match events, match snapshots, prediction events and comment events to JSON and back.
  *
  * <p>All services use this class, so the format does not depend on how a service configures its
  * own mapper. Dates are written as ISO-8601 text. Unknown properties are ignored, so a producer
@@ -81,6 +81,25 @@ public final class EventJson {
     public static PredictionEvent predictionFromJson(String json) {
         Require.present(json, "json");
         PredictionEvent event = MAPPER.readValue(json, PredictionEvent.class);
+        Require.present(event, "event");
+        return event;
+    }
+
+    /** Writes a comment event as JSON. */
+    public static String commentToJson(CommentEvent event) {
+        Require.present(event, "event");
+        return MAPPER.writeValueAsString(event);
+    }
+
+    /**
+     * Reads a comment event from JSON.
+     *
+     * @throws IllegalArgumentException if {@code json} is {@code null} or contains no event
+     * @throws JacksonException         if the JSON is malformed or the event is not valid
+     */
+    public static CommentEvent commentFromJson(String json) {
+        Require.present(json, "json");
+        CommentEvent event = MAPPER.readValue(json, CommentEvent.class);
         Require.present(event, "event");
         return event;
     }

@@ -5,7 +5,8 @@
 > **Work in progress.** So far the ingestion service publishes simulated live matches to Kafka,
 > the match service stores them in PostgreSQL and serves them over a REST API, the live
 > gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
-> ratings and updates the prediction during the match. A first website shows today's matches with
+> ratings and updates the prediction during the match. The comment service stores comments of logged-in
+> users, but the website does not show them yet. A first website shows today's matches with
 > their predictions and updates both live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
@@ -24,7 +25,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/odds-service` | Stores and serves odds, as information only | planned |
 | `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
-| `services/comment-service` | User comments on matches | planned |
+| `services/comment-service` | User comments on matches | in use, without a page on the website yet |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
 | `services/notification-service` | User notifications | planned |
 | `services/user-service` | User profiles and preferences | planned |
@@ -40,7 +41,7 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
 WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose, nginx,
-React with TypeScript, Vite, Vitest, GitHub Actions, Keycloak (runs locally, not used by the services yet)
+React with TypeScript, Vite, Vitest, GitHub Actions, Keycloak, Spring Security (OAuth2 resource server)
 
 **Planned:** Spring Cloud Gateway, Spring AI, Kubernetes with Helm
 
@@ -83,7 +84,7 @@ Kafka UI, PostgreSQL, Redis and Keycloak for [local development](#start-everythi
 `docker compose down` leaves the containers of the application running.
 
 nginx serves the website on port 8080 and forwards `/api` and `/ws` to the services. They are also
-reachable directly, on the same ports as in development: 8081 to 8084. All ports are open only on your
+reachable directly, on the same ports as in development: 8081 to 8085. All ports are open only on your
 own machine. Run the application either in Docker or with `scripts/dev.sh start`, never both: they use
 the same data, and only one ingestion service may run.
 
@@ -100,7 +101,7 @@ The images are described in [ADR 11](docs/adr/0011-containers.md).
 | --- | --- |
 | Backend | Builds all Java modules and runs all tests, with Kafka, Redis and PostgreSQL in containers |
 | Frontend | Runs ESLint and the tests, checks the types and builds the website |
-| Docker | Builds the five container images, only after both other jobs have passed |
+| Docker | Builds the six container images, only after both other jobs have passed |
 
 A pull request only builds the images. A push to `main` also publishes them to GitHub Container Registry,
 with the tags `latest` and the short commit sha:
@@ -109,6 +110,7 @@ with the tags `latest` and the short commit sha:
 ghcr.io/markogrozdanovic/nextresultai-ingestion-service
 ghcr.io/markogrozdanovic/nextresultai-match-service
 ghcr.io/markogrozdanovic/nextresultai-prediction-service
+ghcr.io/markogrozdanovic/nextresultai-comment-service
 ghcr.io/markogrozdanovic/nextresultai-live-gateway
 ghcr.io/markogrozdanovic/nextresultai-frontend
 ```
@@ -143,8 +145,8 @@ Then open <http://localhost:5173>.
 | `./scripts/dev.sh stop` | Stops the services and the website. The Docker containers keep running |
 | `./scripts/dev.sh stop --all` | Also stops the Docker containers. The data is kept |
 
-The names are `ingestion-service`, `match-service`, `live-gateway`, `prediction-service` and
-`frontend`. The script stops only processes that it started itself. Logs and PID files are in `.dev/`.
+The names are `ingestion-service`, `match-service`, `live-gateway`, `prediction-service`,
+`comment-service` and `frontend`. The script stops only processes that it started itself. Logs and PID files are in `.dev/`.
 
 The next sections explain how to start each part by hand.
 
@@ -198,8 +200,8 @@ the data after you change them in `.env`.
 
 ## Users and login
 
-[Keycloak](https://www.keycloak.org) manages the users. The website and the services do not use it yet.
-It starts with the infrastructure and imports the realm `nextresultai` from
+[Keycloak](https://www.keycloak.org) manages the users. The comment service checks its tokens. The website has no login yet.
+Keycloak starts with the infrastructure and imports the realm `nextresultai` from
 [`infra/keycloak/nextresultai-realm.json`](infra/keycloak/nextresultai-realm.json), with two test users:
 
 | User | Email | Password | Roles |
@@ -354,6 +356,50 @@ Every team starts at 1500, so the first predictions are all alike. They differ m
 team has played a few matches. The model and its limits are described in
 [ADR 10](docs/adr/0010-prediction-model.md), and all its constants are in `ModelParameters`.
 
+## Write comments
+
+The comment service stores comments on matches in PostgreSQL. Everyone may read them. To write one, a user
+needs an access token of Keycloak with the role `user`:
+
+```bash
+./mvnw -pl services/comment-service spring-boot:run
+curl http://localhost:8085/actuator/health
+curl "http://localhost:8085/api/comments?matchId=sim:1797723360&limit=20"
+```
+
+| Request | Who | What it does |
+| --- | --- | --- |
+| `GET /api/comments?matchId=&cursor=&limit=20` | everyone | Comments on one match, newest first |
+| `POST /api/comments` with `{"matchId": "...", "text": "..."}` | role `user` | Writes a comment of 1 to 500 characters |
+| `DELETE /api/comments/{id}` | the author or an `admin` | Deletes a comment. It stays in the list without its text |
+
+```json
+{
+  "comments": [
+    {
+      "id": 42,
+      "matchId": "sim:1797723360",
+      "author": {"id": "8d1f6a52-3c0e-4b7d-9f21-6a5b4c3d2e1f", "name": "fan"},
+      "text": "What a goal!",
+      "createdAt": "2026-12-19T16:07:30Z",
+      "deleted": false
+    }
+  ],
+  "nextCursor": 42
+}
+```
+
+Send `nextCursor` as `cursor` to get the next page. It is `null` on the last one. `text` is plain text that
+can contain anything, so show it as text and never as HTML.
+
+A user may write 5 comments per minute. After that, the answer is 429, and the header `Retry-After` has the
+seconds to wait. All errors are problem details. Each new or deleted comment is also sent to the Kafka topic
+`comment-events`.
+
+The website has no login yet, and Keycloak gives tokens only to the website. So for now, the tests are the
+easiest way to see a comment being written. With a token, you can also use Swagger UI at
+<http://localhost:8085/swagger-ui.html>. The reasons are in [ADR 14](docs/adr/0014-comment-service.md).
+
 ## Open the website
 
 You need Node.js 26 or newer. Start the ingestion service, the match service, the prediction service and
@@ -379,8 +425,9 @@ for the details: the win probability in numbers, the expected final score and ho
 changed over time. Esc closes them, and `/` jumps to the search. Without the prediction service, the page
 works as before and only these parts are missing.
 
-The dev server forwards `/api/predictions` to the prediction service on port 8084, the rest of `/api`
-to the match service on port 8082, and `/ws` to the live gateway on port 8083.
+The dev server forwards `/api/predictions` to the prediction service on port 8084, `/api/comments` to the
+comment service on port 8085, the rest of `/api` to the match service on port 8082, and `/ws` to the live
+gateway on port 8083.
 
 | Command | What it does |
 | --- | --- |

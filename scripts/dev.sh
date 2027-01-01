@@ -19,12 +19,13 @@ readonly STOP_TIMEOUT=15
 readonly DOCKER_TIMEOUT=300
 
 # In start order. They are stopped in reverse order.
-readonly SERVICES=(ingestion-service match-service live-gateway prediction-service frontend)
+readonly SERVICES=(ingestion-service match-service live-gateway prediction-service comment-service frontend)
 readonly -A PORTS=(
     [ingestion-service]=8081
     [match-service]=8082
     [live-gateway]=8083
     [prediction-service]=8084
+    [comment-service]=8085
     [frontend]=5173
 )
 
@@ -303,6 +304,7 @@ cmd_status() {
 Frontend                http://localhost:${PORTS[frontend]}
 Swagger UI, matches     http://localhost:${PORTS[match-service]}/swagger-ui.html
 Swagger UI, predictions http://localhost:${PORTS[prediction-service]}/swagger-ui.html
+Swagger UI, comments    http://localhost:${PORTS[comment-service]}/swagger-ui.html
 Kafka UI                http://localhost:$(env_port KAFKA_UI_PORT 18080)
 Keycloak, account       $(keycloak_url)/realms/nextresultai/account
 Keycloak, admin console $(keycloak_url)/admin

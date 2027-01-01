@@ -23,6 +23,8 @@ Existing:
 - `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
   rates every team with Elo and stores one pre-match prediction per match in PostgreSQL. Updates it
   live during the match and publishes the changes to Kafka. Offers all over a read-only REST API.
+- `services/comment-service`: Spring Boot app, port 8085. Stores the comments of users on matches in
+  PostgreSQL and publishes them to Kafka. Reading is public, writing needs a token of Keycloak.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
   match-service with the predictions from prediction-service, and applies the live updates from
   live-gateway. Not part of the Maven build.
@@ -39,8 +41,8 @@ Existing:
 Planned, created only when a step asks for them:
 
 - `libs/common-web`
-- `services/`: `odds-service`, `ai-insight-service`, `comment-service`,
-  `notification-service`, `user-service`, `api-gateway`
+- `services/`: `odds-service`, `ai-insight-service`, `notification-service`,
+  `user-service`, `api-gateway`
 - `deploy/`
 
 The root `pom.xml` inherits from `spring-boot-starter-parent` and manages internal module
@@ -68,19 +70,19 @@ versions. Only runnable services declare `spring-boot-maven-plugin`.
 - All Kafka events live in `libs/common-events`, package `com.nextresultai.events`. This module
   never depends on Spring. See `docs/adr/0003-event-contracts.md`.
 - Every message is a `MatchEvent` that carries a full `MatchSnapshot`, never only the changes.
-  Create new events with `MatchEvent.create(...)`. The only exception is `prediction-events`, which
-  carries a `PredictionEvent`.
+  Create new events with `MatchEvent.create(...)`. The only exceptions are `prediction-events`,
+  which carries a `PredictionEvent`, and `comment-events`, which carries a `CommentEvent`.
 - Use the topic names from `Topics`. The record key is always the `matchId`.
 - `matchId` is prefixed with the provider, for example `api-football:1035045` or `sim:7`.
 - `homeScore` and `awayScore` are both set or both null. Null means "no score yet", not 0.
-- Read and write the JSON of match events, match snapshots and prediction events only with
-  `EventJson`, never with another mapper.
+- Read and write the JSON of match events, match snapshots, prediction events and comment events only
+  with `EventJson`, never with another mapper.
 - Adding an optional field is compatible. Removing, renaming or retyping a field, or adding a
   required one, is breaking: increase the `CURRENT_VERSION` of that event and write an ADR.
 - A new enum value breaks old consumers. Update all consumers before a producer sends it.
-- If `MatchEventContractTest` or `PredictionEventContractTest` fails, the JSON format changed. Do not
-  edit the files in `src/test/resources/contracts` just to make it pass. Decide first if the change
-  is compatible.
+- If `MatchEventContractTest`, `PredictionEventContractTest` or `CommentEventContractTest` fails, the
+  JSON format changed. Do not edit the files in `src/test/resources/contracts` just to make it pass.
+  Decide first if the change is compatible.
 
 ## Ingestion rules
 
@@ -138,6 +140,24 @@ See `docs/adr/0010-prediction-model.md`.
   same until they move to a shared library.
 - Team and league ids start with the provider, as in the match service.
 
+## Comment service rules
+
+See `docs/adr/0014-comment-service.md`.
+
+- `SecurityConfiguration` alone decides which role may call which path, and refuses every other path.
+  `Comment.canBeDeletedBy` alone decides who may delete a comment.
+- The author comes only from the token: `sub` is the identity, `preferred_username` only a name to show.
+- `NewComment` alone checks the text. It is stored as plain text and never escaped. Whoever shows it must
+  treat it as text, never as HTML.
+- Deleting is soft. Never send the text of a deleted comment, in the API or in an event.
+- The id of a comment is also the order and the cursor of the list.
+- The event is published before the commit, so events can repeat or belong to a change that was rolled back.
+- The rate limit is one script in Redis with a sliding window. If Redis fails, the comment is allowed and a
+  warning is logged. Keys start with `comment:`.
+- All errors are problem details from `CommentExceptionHandler`, also those of the security filters.
+- Tests never use a real Keycloak: `jwt()` in controller tests, `TestIdentityProvider` in the integration
+  test, which also checks `iss` and `aud`.
+
 ## Live gateway rules
 
 See `docs/adr/0008-live-gateway.md`.
@@ -155,8 +175,8 @@ See `docs/adr/0008-live-gateway.md`.
 See `docs/adr/0009-frontend.md`.
 
 - Call the backend only through `src/api`, with relative URLs. The Vite proxy forwards
-  `/api/predictions` to prediction-service and the rest of `/api` to match-service, in this order. So
-  never add CORS settings to a service for the frontend.
+  `/api/predictions` to prediction-service, `/api/comments` to comment-service and the rest of `/api` to
+  match-service, in this order. So never add CORS settings to a service for the frontend.
 - The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and `LiveLeagueResponse`,
   those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse` and
   `LivePredictionResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and
@@ -199,7 +219,7 @@ In `frontend/`:
 
 ```bash
 npm install      # once, and after changes in package.json
-npm run dev      # needs match-service (8082), live-gateway (8083) and prediction-service (8084)
+npm run dev      # needs match-service (8082), live-gateway (8083), prediction-service (8084) and comment-service (8085)
 npm test
 npm run lint
 npm run build    # checks the types too
@@ -228,7 +248,7 @@ npm run build    # checks the types too
 
 ## Identity rules
 
-See `docs/adr/0013-identity-provider.md`. No service and no page uses Keycloak yet.
+See `docs/adr/0013-identity-provider.md`. Only comment-service uses Keycloak. The frontend has no login yet.
 
 - `infra/keycloak/nextresultai-realm.json` is the source of the realm. Never change the realm only in the
   admin console. The import skips an existing realm: delete it there to import again, but ask the user

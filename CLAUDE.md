@@ -30,6 +30,7 @@ Existing:
   in the profile `app`.
 - `services/*/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`: the container images.
 - `infra/postgres/init`: script that creates one database and user per service.
+- `infra/keycloak`: the realm that Keycloak imports at its first start.
 - `scripts/dev.sh`: starts and stops the whole local setup, as processes or in Docker.
 - `.github/workflows/ci.yml`: tests everything, and publishes the images on `main`.
 - `.github/dependabot.yml`: weekly dependency updates.
@@ -225,6 +226,22 @@ npm run build    # checks the types too
 - The application runs as processes or in Docker, never both, because only one ingestion service may
   run. The script checks this before every start.
 
+## Identity rules
+
+See `docs/adr/0013-identity-provider.md`. No service and no page uses Keycloak yet.
+
+- `infra/keycloak/nextresultai-realm.json` is the source of the realm. Never change the realm only in the
+  admin console. The import skips an existing realm: delete it there to import again, but ask the user
+  first, because this deletes the registered users.
+- The issuer is always `http://localhost:18081/realms/nextresultai`, also inside Docker. Only the
+  `jwk-set-uri` of a service differs there: it uses `keycloak:8080`. Never accept a second issuer.
+- A service must check `iss` and `aud` (`nextresultai-api`). The roles `user` and `admin` are in
+  `realm_access.roles`.
+- The frontend is a public client with Authorization Code and PKCE (S256). Never turn on the direct grant
+  or the implicit flow in the realm file, and never add a client secret to the frontend.
+- The client has no full scope. A new realm role reaches the token only with an entry in `scopeMappings`.
+- The test users `marko` and `fan` and their passwords are only for local development.
+
 ## Container rules
 
 See `docs/adr/0011-containers.md`.
@@ -271,8 +288,10 @@ docker compose down -v       # stop and delete all data, ask the user first
 | Kafka UI | `localhost:18080` | `kafka-ui:8080` |
 | PostgreSQL | `localhost:15432` | `postgres:5432` |
 | Redis | `localhost:16379` | `redis:6379` |
+| Keycloak | `localhost:18081` | `keycloak:8080` |
 
-- Host ports are the defaults plus 10000. Keep this rule for new tools.
+- Host ports are the defaults plus 10000. Keep this rule for new tools. Keycloak is the exception, because
+  Kafka UI already has 18080.
 - Kafka does not create topics automatically. Services must create them explicitly.
 - Each service uses only its own database, for example `match_db` with `match_user`.
 - The PostgreSQL init script runs only when the data volume is empty.

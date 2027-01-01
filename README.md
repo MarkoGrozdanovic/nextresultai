@@ -40,9 +40,9 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
 WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose, nginx,
-React with TypeScript, Vite, Vitest, GitHub Actions
+React with TypeScript, Vite, Vitest, GitHub Actions, Keycloak (runs locally, not used by the services yet)
 
-**Planned:** Keycloak, Spring Cloud Gateway, Spring AI, Kubernetes with Helm
+**Planned:** Spring Cloud Gateway, Spring AI, Kubernetes with Helm
 
 ## How to build
 
@@ -79,7 +79,7 @@ started, in the right order.
 | `docker compose --profile app down` | Stops and removes all containers. The data is kept |
 
 Without `--profile app`, Compose sees only the infrastructure: `docker compose up -d` starts Kafka,
-Kafka UI, PostgreSQL and Redis for [local development](#start-everything-for-development), and
+Kafka UI, PostgreSQL, Redis and Keycloak for [local development](#start-everything-for-development), and
 `docker compose down` leaves the containers of the application running.
 
 nginx serves the website on port 8080 and forwards `/api` and `/ws` to the services. They are also
@@ -151,14 +151,15 @@ The next sections explain how to start each part by hand.
 ## Run locally
 
 You need Docker with Docker Compose. Create your local settings, then start Kafka, Kafka UI,
-PostgreSQL and Redis:
+PostgreSQL, Redis and Keycloak:
 
 ```bash
 cp .env.example .env
 docker compose up -d
 ```
 
-Check the health of the containers. All four should show `healthy` after about a minute:
+Check the health of the containers. All five should show `healthy` after one or two
+minutes:
 
 ```bash
 docker compose ps
@@ -170,6 +171,10 @@ docker compose ps
 | Kafka UI | <http://localhost:18080> | `kafka-ui:8080` |
 | PostgreSQL | `localhost:15432` | `postgres:5432` |
 | Redis | `localhost:16379` | `redis:6379` |
+| Keycloak | <http://localhost:18081> | `keycloak:8080` |
+
+If your `.env` is older than Keycloak, copy the three `KEYCLOAK_` variables for the port and the
+administrator from `.env.example`.
 
 Ports, users and passwords are set in `.env`. PostgreSQL has one database and one user per
 service, for example `match_db` with `match_user`.
@@ -180,7 +185,8 @@ Stop the containers and keep the data:
 docker compose down
 ```
 
-Reset everything. This **deletes all local Kafka, PostgreSQL and Redis data**:
+Reset everything. This **deletes all local Kafka, PostgreSQL and Redis data**, with the users in
+Keycloak:
 
 ```bash
 docker compose down -v
@@ -189,6 +195,30 @@ docker compose up -d
 
 PostgreSQL users, passwords and databases are created only when its volume is empty, so reset
 the data after you change them in `.env`.
+
+## Users and login
+
+[Keycloak](https://www.keycloak.org) manages the users. The website and the services do not use it yet.
+It starts with the infrastructure and imports the realm `nextresultai` from
+[`infra/keycloak/nextresultai-realm.json`](infra/keycloak/nextresultai-realm.json), with two test users:
+
+| User | Email | Password | Roles |
+| --- | --- | --- | --- |
+| `marko` | `marko@example.com` | `marko_local` | `user`, `admin` |
+| `fan` | `fan@example.com` | `fan_local` | `user` |
+
+These passwords are public. **Use them only on your own machine.**
+
+| Page | Address |
+| --- | --- |
+| Login, registration and account | <http://localhost:18081/realms/nextresultai/account> |
+| Admin console | <http://localhost:18081/admin>, with `KEYCLOAK_ADMIN` and `KEYCLOAK_ADMIN_PASSWORD` from `.env` |
+
+Keycloak skips the import if the realm already exists. To apply a change in the file, delete the realm
+`nextresultai` in the admin console, then run `docker compose restart keycloak`. This also **deletes all
+registered users**.
+
+The login flow and the token settings are described in [ADR 13](docs/adr/0013-identity-provider.md).
 
 ## Watch live match events
 

@@ -12,7 +12,8 @@ readonly LOG_DIR="$ROOT/.dev/logs"
 readonly PID_DIR="$ROOT/.dev/pids"
 readonly JAR_DIR="$ROOT/.dev/jars"
 
-readonly INFRA_TIMEOUT=120
+# The first start of Keycloak creates its tables, which takes about a minute.
+readonly INFRA_TIMEOUT=180
 readonly START_TIMEOUT=90
 readonly STOP_TIMEOUT=15
 readonly DOCKER_TIMEOUT=300
@@ -76,6 +77,26 @@ running_pid() {
     [[ $pid =~ ^[0-9]+$ ]] || return 1
     [[ $(readlink "/proc/$pid/cwd" 2>/dev/null) == "$(service_dir "$1")" ]] || return 1
     printf '%s' "$pid"
+}
+
+# Prints a port from .env, or the default.
+env_port() {
+    local port
+    port="$(sed -n "s/^$1=\([0-9]*\).*/\1/p" "$ROOT/.env" 2>/dev/null || true)"
+    printf '%s' "${port:-$2}"
+}
+
+keycloak_url() { printf 'http://localhost:%s' "$(env_port KEYCLOAK_PORT 18081)"; }
+
+# Keycloak is a container, so it is not in SERVICES. It is up when it serves the imported realm.
+keycloak_status() {
+    if curl -fs -m 2 -o /dev/null "$(keycloak_url)/realms/nextresultai"; then
+        echo "UP (Docker)"
+    elif [[ -n $(ss -ltnH "sport = :$(env_port KEYCLOAK_PORT 18081)") ]]; then
+        echo "NOT HEALTHY (Docker)"
+    else
+        echo "STOPPED"
+    fi
 }
 
 port_in_use() { [[ -n $(ss -ltnH "sport = :${PORTS[$1]}") ]]; }
@@ -270,19 +291,21 @@ cmd_stop() {
 }
 
 cmd_status() {
-    local name kafka_ui_port
-    kafka_ui_port="$(sed -n 's/^KAFKA_UI_PORT=\([0-9]*\).*/\1/p' "$ROOT/.env" 2>/dev/null || true)"
+    local name
 
     printf '\n%-20s %-6s %s\n' NAME PORT STATUS
     for name in "${SERVICES[@]}"; do
         printf '%-20s %-6s %s\n' "$name" "${PORTS[$name]}" "$(status_of "$name")"
     done
+    printf '%-20s %-6s %s\n' keycloak "$(env_port KEYCLOAK_PORT 18081)" "$(keycloak_status)"
     cat <<URLS
 
 Frontend                http://localhost:${PORTS[frontend]}
 Swagger UI, matches     http://localhost:${PORTS[match-service]}/swagger-ui.html
 Swagger UI, predictions http://localhost:${PORTS[prediction-service]}/swagger-ui.html
-Kafka UI                http://localhost:${kafka_ui_port:-18080}
+Kafka UI                http://localhost:$(env_port KAFKA_UI_PORT 18080)
+Keycloak, account       $(keycloak_url)/realms/nextresultai/account
+Keycloak, admin console $(keycloak_url)/admin
 URLS
 }
 
@@ -336,7 +359,9 @@ docker_up() {
     }
     compose_app ps --format 'table {{.Service}}\t{{.Status}}'
     info ""
-    info "Website  http://localhost:8080"
+    info "Website                 http://localhost:8080"
+    info "Keycloak, account       $(keycloak_url)/realms/nextresultai/account"
+    info "Keycloak, admin console $(keycloak_url)/admin"
 }
 
 docker_down() {

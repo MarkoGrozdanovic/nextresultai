@@ -123,6 +123,49 @@ services:
       timeout: 5s
       retries: 10
 
+  # Logs users in and issues the access tokens. See docs/adr/0013-identity-provider.md.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    restart: unless-stopped
+    # Development mode: HTTP instead of HTTPS. The import skips a realm that already exists.
+    command: ["start-dev", "--import-realm"]
+    # Keycloak takes up to 70% of this for its heap. Without a limit, it would be 70% of the machine.
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-18081}:8080"
+    environment:
+      # The address for the browser. It is the issuer in every token, also for requests from containers.
+      KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-18081}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:?copy .env.example to .env}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?copy .env.example to .env}
+      # Used only at the first start, when Keycloak creates its database tables.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?add it to .env, see .env.example}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?add it to .env, see .env.example}
+      # Serves /health/ready on port 9000, only inside the container.
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl or wget, so bash itself sends the request.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          read -r -t 4 status <&3 && [[ $$status == *' 200 '* ]]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      # The first start creates the database tables.
+      start_period: 90s
+
   # The application. The variables replace the values in each application.yml that are only right
   # outside Docker. The ports are the same as with scripts/dev.sh, so use one or the other: only one
   # ingestion service may run.

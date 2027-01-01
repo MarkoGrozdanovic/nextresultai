@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
+import { signIn, useAuth } from './auth';
 import { catalogueOf } from './catalogue';
 import { DayStrip } from './components/DayStrip';
 import { MatchList } from './components/MatchList';
@@ -10,24 +11,31 @@ import { TopBar } from './components/TopBar';
 import { dateOf, type Day } from './day';
 import { formatLongDate, formatTime } from './format';
 import { listing, liveMatches, matchesOf, viewTitle, type View } from './listing';
+import type { Draft, PageState } from './pageState';
 import { useMatches } from './useMatches';
 import { DRAWER, FULL_SCREEN_PANEL, useMediaQuery } from './useMediaQuery';
 import { usePredictions } from './usePredictions';
 
 const ALL: View = { kind: 'all' };
 
-export function App() {
-  const [day, setDay] = useState<Day>('today');
-  const [view, setView] = useState<View>(ALL);
-  const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState<string>();
+/** @param initial what the visitor saw before the login, undefined for a new visit */
+export function App({ initial }: { initial?: PageState | undefined }) {
+  const [day, setDay] = useState<Day>(initial?.day ?? 'today');
+  const [view, setView] = useState<View>(initial?.view ?? ALL);
+  const [query, setQuery] = useState(initial?.query ?? '');
+  const [selectedId, setSelectedId] = useState(initial?.selectedId);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The comment form has its text itself. Here it is only kept for the way to the login page, in a ref,
+  // because a day can have thousands of rows that must not render again for every key.
+  const draft = useRef(initial?.draft);
+  const [firstDraft, setFirstDraft] = useState(initial?.draft);
   const menuButton = useRef<HTMLButtonElement>(null);
   const hasDrawer = useMediaQuery(DRAWER);
   const hasFullScreenPanel = useMediaQuery(FULL_SCREEN_PANEL);
 
+  const { problem } = useAuth();
   const { predictions, receive, refresh, watch } = usePredictions();
-  const { data, lastData, failed, connection, loads } = useMatches(day, receive);
+  const { data, lastData, failed, connection, session, loads } = useMatches(day, receive);
 
   // The lists are loaded after every connect and every start of a match, and while polling. Each
   // time, the live predictions can have a gap too.
@@ -80,6 +88,13 @@ export function App() {
     window.scrollTo(0, 0);
   };
 
+  const keepDraft = (next: Draft) => {
+    draft.current = next;
+    setFirstDraft(undefined);
+  };
+  const signInHere = () =>
+    void signIn({ day, view, query, selectedId, draft: draft.current });
+
   const closeTopmost = useEffectEvent((event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented) {
       return;
@@ -112,6 +127,7 @@ export function App() {
         connection={connection}
         onOpenMenu={hasDrawer ? () => setMenuOpen(true) : undefined}
         menuButton={menuButton}
+        onSignIn={signInHere}
         inert={covered}
       />
       {(!hasDrawer || drawerOpen) && (
@@ -131,6 +147,11 @@ export function App() {
           </div>
           {view.kind !== 'live' && <DayStrip selected={day} onSelect={selectDay} />}
         </header>
+        {problem && (
+          <p className="banner" role="alert">
+            {problem}
+          </p>
+        )}
         {failed && <ErrorState hasData={data !== undefined} />}
         {!data && !failed && <LoadingState />}
         {shown && !isEmpty && (
@@ -193,6 +214,10 @@ export function App() {
           isModal={panelIsModal}
           onClose={closePanel}
           onUpcomingVisible={watch}
+          live={session}
+          firstDraft={firstDraft}
+          onDraft={keepDraft}
+          onSignIn={signInHere}
         />
       )}
     </div>

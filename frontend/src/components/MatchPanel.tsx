@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import type { LiveSession } from '../api/live';
 import type { Match, Team } from '../api/matches';
 import type { Forecast, Prediction } from '../api/predictions';
 import { formatLongDate, formatTime } from '../format';
@@ -6,7 +7,9 @@ import { isInPlay } from '../listing';
 import { expectedFinal, outcomePercents } from '../predictions';
 import { finishedWinner, statusText } from '../status';
 import { teamCode } from '../team';
+import type { Draft } from '../pageState';
 import { useTimeline } from '../useTimeline';
+import { Comments } from './Comments';
 import { Icon } from './Icon';
 import type { WatchVisible } from './MatchRow';
 import { Monogram } from './Monogram';
@@ -23,10 +26,26 @@ interface Props {
   onClose: () => void;
   /** Loads the prediction of an upcoming match, whose row may be off the screen. */
   onUpcomingVisible: WatchVisible;
+  /** For the live comments. */
+  live: LiveSession | undefined;
+  /** The comment from before the login. */
+  firstDraft: Draft | undefined;
+  onDraft: (draft: Draft) => void;
+  onSignIn: () => void;
 }
 
 /** The details of one match. Mount it with the match id as key, so it takes the focus again. */
-export function MatchPanel({ match, prediction, isModal, onClose, onUpcomingVisible }: Props) {
+export function MatchPanel({
+  match,
+  prediction,
+  isModal,
+  onClose,
+  onUpcomingVisible,
+  live,
+  firstDraft,
+  onDraft,
+  onSignIn,
+}: Props) {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => panel.current?.focus({ preventScroll: true }), []);
 
@@ -75,6 +94,16 @@ export function MatchPanel({ match, prediction, isModal, onClose, onUpcomingVisi
           failed={timeline.failed}
           sport={match.sport}
           status={match.status}
+        />
+      </Section>
+      <Section title="Comments">
+        <Comments
+          key={match.id}
+          matchId={match.id}
+          live={live}
+          firstDraft={firstDraft}
+          onDraft={onDraft}
+          onSignIn={onSignIn}
         />
       </Section>
     </aside>

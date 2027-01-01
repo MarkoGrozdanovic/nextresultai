@@ -363,6 +363,75 @@ button {
   opacity: 1;
 }
 
+.user {
+  position: relative;
+  flex: none;
+}
+
+.user-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition:
+    color var(--quick),
+    background-color var(--quick);
+}
+
+.user-button.is-checking {
+  visibility: hidden;
+}
+
+/* On a phone, only the icon is visible. */
+.user-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.user-menu {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  width: 12rem;
+  padding: 0.25rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  font-size: 0.875rem;
+}
+
+.user-menu p {
+  padding: 0.5rem 0.625rem;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-menu a,
+.user-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0 0.625rem;
+  border-radius: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
 /* ---------- Sidebar ---------- */
 
 .sidebar {
@@ -984,6 +1053,157 @@ h1 {
   font-size: 0.875rem;
 }
 
+/* ---------- Comments ---------- */
+
+.comment-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 5.5rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  outline: none;
+  color: var(--text);
+  background: var(--surface);
+  /* iOS zooms into fields with a smaller font. */
+  font: inherit;
+  letter-spacing: inherit;
+  resize: vertical;
+  transition: border-color var(--quick);
+}
+
+.comment-form textarea::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+.comment-form textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.comment-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0.5rem;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-form-foot .is-too-long {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.comment-form .text-button,
+.text-button.comment-sign-in {
+  margin-top: 0;
+  font-size: 0.875rem;
+}
+
+.comment-sign-in,
+.comments-more {
+  width: 100%;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.comment-problem {
+  margin: 0.75rem 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-note {
+  color: var(--text-2);
+  font-size: 0.875rem;
+}
+
+.comment-form ~ .comment-note,
+.comment-sign-in ~ .comment-note,
+.comment-skeleton {
+  margin-top: 1.25rem;
+}
+
+.comment-skeleton {
+  height: 5rem;
+}
+
+.comments {
+  margin-top: 0.75rem;
+}
+
+.comment {
+  padding: 0.75rem 0;
+  outline: none;
+}
+
+.comment + .comment {
+  border-top: 1px solid var(--hairline);
+}
+
+.comment-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  color: var(--text-2);
+  font-size: 0.75rem;
+}
+
+.comment-head b {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-head time {
+  flex: none;
+}
+
+.comment-head .link-button {
+  margin-left: auto;
+}
+
+.comment-text {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+}
+
+.comment-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+}
+
+.link-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  border-radius: 8px;
+  color: var(--text-2);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-align: center;
+}
+
+.comment-confirm .link-button,
+.comment-problem .link-button {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 /* ---------- Empty, loading and error states ---------- */
 
 .empty {
@@ -1000,6 +1220,12 @@ h1 {
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+.text-button:disabled,
+.link-button:disabled {
+  color: var(--text-2);
+  cursor: default;
 }
 
 .text-button {
@@ -1056,19 +1282,23 @@ h1 {
 /* ---------- Hover, only where a pointer can hover ---------- */
 
 @media (hover: hover) {
-  .icon-button:hover {
+  .icon-button:hover,
+  .user-button:hover {
     color: var(--text);
     background: var(--hover);
   }
 
   .entry:not([aria-current]):hover,
   .match-button:not([aria-current]):hover,
-  .text-button:hover {
+  .text-button:enabled:hover,
+  .user-menu a:hover,
+  .user-menu button:hover {
     background: var(--hover);
   }
 
   .day-strip button:hover,
-  .more:hover {
+  .more:hover,
+  .link-button:enabled:hover {
     color: var(--text);
   }
 }
@@ -1108,6 +1338,24 @@ h1 {
 
   .connection {
     margin-left: auto;
+  }
+
+  .user-button {
+    padding: 0 0.625rem;
+  }
+
+  .user-label {
+    position: static;
+    width: auto;
+    max-width: 10rem;
+    height: auto;
+    clip-path: none;
+    text-overflow: ellipsis;
+  }
+
+  /* The button shows the name already. */
+  .user-menu p {
+    display: none;
   }
 
   .main {
@@ -1166,6 +1414,16 @@ h1 {
   .search .icon-button {
     width: 2.25rem;
     height: 2.25rem;
+  }
+
+  .comment-form textarea {
+    font-size: 0.875rem;
+  }
+
+  .comment-head,
+  .link-button,
+  .comment-form .text-button {
+    min-height: 2.25rem;
   }
 
   .entry {

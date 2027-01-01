@@ -46,9 +46,30 @@ export interface PredictionEvent {
   likelyAwayScore: number;
 }
 
+/** A new or deleted comment. Keep it equal to CommentEvent in libs/common-events. */
+export interface CommentEvent {
+  version: number;
+  type: 'COMMENT_CREATED' | 'COMMENT_DELETED';
+  /** ISO 8601 in UTC. */
+  occurredAt: string;
+  commentId: number;
+  matchId: string;
+  authorId: string;
+  authorName: string;
+  /** Plain text, never HTML. Null for a deleted comment. */
+  text: string | null;
+  createdAt: string;
+}
+
+/** One connection to the gateway, until it is lost. A reconnect gives a new one. */
+export interface LiveSession {
+  /** Returns a function that ends the subscription. */
+  subscribeToComments: (matchId: string, onEvent: (event: CommentEvent) => void) => () => void;
+}
+
 export interface LiveListener {
   /** Called after every connect, the first one and each reconnect. */
-  onConnect: () => void;
+  onConnect: (session: LiveSession) => void;
   onDisconnect: () => void;
   onUpdate: (update: LiveMatchUpdate) => void;
   onPrediction: (event: PredictionEvent) => void;
@@ -56,6 +77,7 @@ export interface LiveListener {
 
 const LIVE_MATCHES = '/topic/matches/live';
 const LIVE_PREDICTIONS = '/topic/predictions/live';
+const COMMENTS = '/topic/comments/';
 const FIRST_RECONNECT_DELAY_MS = 1_000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 
@@ -73,7 +95,12 @@ export function connectLiveUpdates(listener: LiveListener): () => void {
     onConnect: () => {
       client.subscribe(LIVE_MATCHES, jsonHandler(listener.onUpdate));
       client.subscribe(LIVE_PREDICTIONS, jsonHandler(listener.onPrediction));
-      listener.onConnect();
+      listener.onConnect({
+        subscribeToComments: (matchId, onEvent) => {
+          const subscription = client.subscribe(COMMENTS + matchId, jsonHandler(onEvent));
+          return () => subscription.unsubscribe();
+        },
+      });
     },
     // Called for every closed or failed connection, also while reconnecting.
     onWebSocketClose: () => listener.onDisconnect(),
@@ -88,7 +115,7 @@ function jsonHandler<T>(handle: (content: T) => void): messageCallbackType {
     try {
       content = JSON.parse(message.body) as T;
     } catch (error) {
-      // Live push is best effort: the next update of the match carries the full state again.
+      // Live push is best effort, so one broken message must not stop the others.
       console.error('Skipped a live update that is not valid JSON', error);
       return;
     }

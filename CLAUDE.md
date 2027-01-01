@@ -18,16 +18,16 @@ Existing:
   changes to Kafka. The default provider is a simulator.
 - `services/match-service`: Spring Boot app, port 8082. Reads the match events from Kafka and
   stores the matches in PostgreSQL. Offers them over a read-only REST API with a Redis cache.
-- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events and the live
-  predictions from Kafka to browsers over WebSocket (STOMP). Has no database.
+- `services/live-gateway`: Spring Boot app, port 8083. Pushes the live match events, the live
+  predictions and the comments from Kafka to browsers over WebSocket (STOMP). Has no database.
 - `services/prediction-service`: Spring Boot app, port 8084. Reads the match events from Kafka,
   rates every team with Elo and stores one pre-match prediction per match in PostgreSQL. Updates it
   live during the match and publishes the changes to Kafka. Offers all over a read-only REST API.
 - `services/comment-service`: Spring Boot app, port 8085. Stores the comments of users on matches in
   PostgreSQL and publishes them to Kafka. Reading is public, writing needs a token of Keycloak.
 - `frontend`: React app with TypeScript and Vite, dev server on port 5173. Shows the matches from
-  match-service with the predictions from prediction-service, and applies the live updates from
-  live-gateway. Not part of the Maven build.
+  match-service with the predictions from prediction-service and the comments from comment-service, and
+  applies the live updates from live-gateway. Login with Keycloak. Not part of the Maven build.
 - `docker-compose.yml`, `.env.example`: local infrastructure for development, and the whole application
   in the profile `app`.
 - `services/*/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`: the container images.
@@ -162,13 +162,13 @@ See `docs/adr/0014-comment-service.md`.
 
 See `docs/adr/0008-live-gateway.md`.
 
-- Every instance has its own consumer group and reads only new events of `match-events` and
-  `prediction-events`.
+- Every instance has its own consumer group and reads only new events of `match-events`,
+  `prediction-events` and `comment-events`. It starts after the services that create these topics.
 - Live push is best effort: a failed message is logged and skipped. No retries, no dead letters.
 - Browsers may subscribe but never send. `RejectClientMessages` enforces this.
 - Keep `setPreservePublishOrder(true)`, or an old score can arrive after a new one.
-- `LiveMatchUpdate` and `PredictionEvent` are the JSON contracts with the frontend. A `PredictionEvent`
-  is forwarded unchanged.
+- `LiveMatchUpdate`, `PredictionEvent` and `CommentEvent` are the JSON contracts with the frontend. The
+  two events are forwarded unchanged, a `CommentEvent` only to `/topic/comments/{matchId}`.
 
 ## Frontend rules
 
@@ -179,8 +179,9 @@ See `docs/adr/0009-frontend.md`.
   match-service, in this order. So never add CORS settings to a service for the frontend.
 - The types in `src/api/matches.ts` must equal the JSON of `MatchResponse` and `LiveLeagueResponse`,
   those in `src/api/predictions.ts` the JSON of `LatestPredictionResponse` and
-  `LivePredictionResponse`, and those in `src/api/live.ts` the JSON of `LiveMatchUpdate` and
-  `PredictionEvent`. Change both sides in the same step.
+  `LivePredictionResponse`, those in `src/api/comments.ts` the JSON of `CommentPageResponse`, and those in
+  `src/api/live.ts` the JSON of `LiveMatchUpdate`, `PredictionEvent` and `CommentEvent`. Change both
+  sides in the same step.
 - Live updates come over STOMP from `/ws`, which the Vite proxy forwards to live-gateway.
   `reactionTo` alone decides what an update does: patch the match, load both lists again, or
   nothing. Load both lists after every connect, because the gateway has no replay. Starts and ends load
@@ -188,11 +189,20 @@ See `docs/adr/0009-frontend.md`.
 - Predictions are an extra: a failed load shows a skeleton or nothing, never an error. Load those of
   the live matches after every load of the lists, and those of upcoming matches only when their row
   is on the screen. `mergePredictions` alone decides which prediction is newer.
+- `src/auth.ts` alone knows `oidc-client-ts` and the tokens. Tokens stay in memory, never in `localStorage`
+  or `sessionStorage`. Send a request with a token only through `withToken`, which renews it once after a
+  401. Public reads send no token.
+- An unfinished comment must survive the end of a login and the way to the login page (`Draft`).
+- Comment text is shown only as text. Never use `dangerouslySetInnerHTML`.
+- `comments.ts` alone merges comments from pages, events and own requests. Load the newest page again after
+  every reconnect.
+- A component that handles Escape itself calls `preventDefault`, or the page closes the detail panel.
 - Poll every 30 seconds only while the WebSocket is disconnected.
 - The port 5173 is fixed, because the live gateway accepts only this origin.
 - A null score means "no score yet": show the kickoff, not 0. Show times in the browser's time zone.
 - TypeScript strict mode, no `any`. Function components only, one global CSS file, no UI library.
-- Test with Vitest and React Testing Library, next to the source file. Check what the user sees.
+- Test with Vitest and React Testing Library, next to the source file. Check what the user sees. Replace
+  `oidc-client-ts` with `testOidcClient.ts` and `@stomp/stompjs` with `testStompClient.ts`.
 - Keep TypeScript on 6.0 until `typescript-eslint` supports version 7.
 - `listing` alone decides which matches the list shows. The sidebar and the search filter the loaded day
   in the browser. Only the date strip loads other matches.
@@ -248,7 +258,8 @@ npm run build    # checks the types too
 
 ## Identity rules
 
-See `docs/adr/0013-identity-provider.md`. Only comment-service uses Keycloak. The frontend has no login yet.
+See `docs/adr/0013-identity-provider.md` and `docs/adr/0015-login-and-comments-in-the-website.md`. The
+frontend logs users in with Keycloak, and comment-service checks the tokens.
 
 - `infra/keycloak/nextresultai-realm.json` is the source of the realm. Never change the realm only in the
   admin console. The import skips an existing realm: delete it there to import again, but ask the user
@@ -259,7 +270,12 @@ See `docs/adr/0013-identity-provider.md`. Only comment-service uses Keycloak. Th
   `realm_access.roles`.
 - The frontend is a public client with Authorization Code and PKCE (S256). Never turn on the direct grant
   or the implicit flow in the realm file, and never add a client secret to the frontend.
+- Every refresh token works once (`revokeRefreshToken`). If one is sent twice, Keycloak refuses all tokens of
+  the website for that login. So `renewToken` in `auth.ts` alone renews tokens: one request at a time, one
+  retry with the hidden frame, then the user must sign in again. Never turn on `automaticSilentRenew`.
 - The client has no full scope. A new realm role reaches the token only with an entry in `scopeMappings`.
+- The frontend gets the realm address and the client id from `VITE_KEYCLOAK_URL` and
+  `VITE_KEYCLOAK_CLIENT_ID`. In Docker they are build arguments, so a change needs a new image.
 - The test users `marko` and `fan` and their passwords are only for local development.
 
 ## Container rules

@@ -7,6 +7,8 @@
   "duplicateEmailsAllowed": false,
   "bruteForceProtected": true,
   "accessTokenLifespan": 300,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
   "ssoSessionIdleTimeout": 28800,
   "ssoSessionMaxLifespan": 28800,
   "defaultRole": {

@@ -1,6 +1,6 @@
 # 8. Live gateway
 
-Date: 2026-12-21, updated 2026-12-23 (live predictions)
+Date: 2026-12-21, updated 2026-12-23 (live predictions) and 2027-01-01 (comments)
 
 ## Status
 
@@ -31,6 +31,10 @@ The gateway reads `prediction-events` with the same rules and forwards every eve
 what a browser shows, so it is sent unchanged, as `EventJson` writes it. The destinations are separate,
 because a score and its prediction come from two topics and arrive at different times.
 
+It also reads `comment-events` with the same rules and forwards every `CommentEvent` unchanged to
+`/topic/comments/{matchId}`. There is no destination for the comments of all matches, because a page shows
+only those of one. The event never has the text of a deleted comment (ADR 14).
+
 Clients may only subscribe. The simple broker would forward a message from one browser to all
 others, so `RejectClientMessages` refuses it and the connection is closed.
 
@@ -53,13 +57,16 @@ be one more system to run, and Kafka already does the distribution.
 A message that fails is logged as a warning and skipped. A retry would delay the updates behind it,
 and a late score is worth little. The next event of the match carries the full state again, so the
 gap closes by itself. The match service reads the same topic and already keeps invalid events on
-`match-events.DLT`, so a second copy would add nothing.
+`match-events.DLT`, so a second copy would add nothing. A comment is not repeated by a later event, but it
+is in the comment service, and the page loads it there.
 
 ## Consequences
 
 - An update can be lost, for example while a browser reconnects or the gateway restarts. After
-  each connect, the frontend must load the current state from the match service and the
-  prediction service.
+  each connect, the frontend must load the current state from the match service, the
+  prediction service and the comment service.
+- The comment service must create `comment-events` first, so the gateway starts after it. If a topic is
+  missing at the start, Kafka clients look for it again only after 5 minutes.
 - An event can arrive twice. This is harmless, because it carries the full state.
 - `fixture-events` is not read, so a cancelled or rescheduled match is not pushed.
 - Every start leaves an unused consumer group behind. Kafka removes it after its offsets expire,

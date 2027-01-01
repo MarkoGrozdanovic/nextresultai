@@ -1,7 +1,7 @@
 # 9. Frontend
 
 Date: 2026-12-21, updated 2026-12-22 (WebSocket updates with polling as fallback) and
-2026-12-23 (predictions, then a new layout and visual design)
+2026-12-23 (predictions, then a new layout and visual design). ADR 15 adds the login and the comments
 
 ## Status
 

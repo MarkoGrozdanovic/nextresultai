@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { LiveMatchUpdate, PredictionEvent } from './api/live';
+import type { LiveMatchUpdate, LiveSession, PredictionEvent } from './api/live';
 import { fetchDayMatches, fetchLiveMatches } from './api/matches';
 import { dateParam, type Day } from './day';
 import { patchMatches, reactionTo, type MatchData } from './liveUpdates';
@@ -30,6 +30,8 @@ interface Result {
   failed: boolean;
   /** The state of the live gateway connection. Unless it is connected, the matches are polled. */
   connection: Connection;
+  /** The connection itself, for the comments. */
+  session: LiveSession | undefined;
   /** Counts the finished loads. It grows after every connect, starts and ends of matches, and poll. */
   loads: number;
 }
@@ -64,7 +66,7 @@ export function useMatches(
         break;
     }
   };
-  const connection = useLiveUpdates(reload, handleUpdate, onPrediction);
+  const { connection, session } = useLiveUpdates(reload, handleUpdate, onPrediction);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -115,6 +117,6 @@ export function useMatches(
   const { data: lastData, failed, answers: loads } = state;
   // Right after a change of the day, the state still belongs to the previous one.
   return state.day === day
-    ? { data: lastData, lastData, failed, connection, loads }
-    : { lastData, failed: false, connection, loads };
+    ? { data: lastData, lastData, failed, connection, session, loads }
+    : { lastData, failed: false, connection, session, loads };
 }

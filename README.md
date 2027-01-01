@@ -6,8 +6,8 @@
 > the match service stores them in PostgreSQL and serves them over a REST API, the live
 > gateway pushes them over WebSocket, and the prediction service predicts every match from Elo
 > ratings and updates the prediction during the match. The comment service stores comments of logged-in
-> users, but the website does not show them yet. A first website shows today's matches with
-> their predictions and updates both live. Everything marked *planned* below is not built.
+> users. A first website shows today's matches with their predictions and comments, and updates
+> all of them live. Everything marked *planned* below is not built.
 
 NextResultAI is a website for live and upcoming football and basketball results from around
 the world, with AI predictions of final scores and user comments. Odds are shown only as
@@ -25,7 +25,7 @@ event-driven microservices that communicate over Apache Kafka.
 | `services/odds-service` | Stores and serves odds, as information only | planned |
 | `services/prediction-service` | Predicts results from Elo ratings, before and during the match | in use |
 | `services/ai-insight-service` | Writes AI-generated match insights | planned |
-| `services/comment-service` | User comments on matches | in use, without a page on the website yet |
+| `services/comment-service` | User comments on matches | in use |
 | `services/live-gateway` | Pushes live updates to browsers | in use |
 | `services/notification-service` | User notifications | planned |
 | `services/user-service` | User profiles and preferences | planned |
@@ -41,7 +41,8 @@ Architecture decisions are recorded in [docs/adr](docs/adr).
 
 **In use:** Java 21, Spring Boot 4.2, Apache Kafka, Redis, PostgreSQL, Spring Data JPA, Flyway,
 WebSocket (STOMP), springdoc-openapi, Maven (multi-module), Testcontainers, Docker Compose, nginx,
-React with TypeScript, Vite, Vitest, GitHub Actions, Keycloak, Spring Security (OAuth2 resource server)
+React with TypeScript, Vite, Vitest, GitHub Actions, Keycloak, Spring Security (OAuth2 resource server),
+oidc-client-ts
 
 **Planned:** Spring Cloud Gateway, Spring AI, Kubernetes with Helm
 
@@ -200,8 +201,8 @@ the data after you change them in `.env`.
 
 ## Users and login
 
-[Keycloak](https://www.keycloak.org) manages the users. The comment service checks its tokens. The website has no login yet.
-Keycloak starts with the infrastructure and imports the realm `nextresultai` from
+[Keycloak](https://www.keycloak.org) manages the users. The website sends them to its login page, and the
+comment service checks its tokens. Keycloak starts with the infrastructure and imports the realm `nextresultai` from
 [`infra/keycloak/nextresultai-realm.json`](infra/keycloak/nextresultai-realm.json), with two test users:
 
 | User | Email | Password | Roles |
@@ -220,7 +221,12 @@ Keycloak skips the import if the realm already exists. To apply a change in the 
 `nextresultai` in the admin console, then run `docker compose restart keycloak`. This also **deletes all
 registered users**.
 
-The login flow and the token settings are described in [ADR 13](docs/adr/0013-identity-provider.md).
+The website needs the address of the realm and the id of its client. Both have the local values by default.
+To change them, set `VITE_KEYCLOAK_URL` and `VITE_KEYCLOAK_CLIENT_ID` in `.env`, then start the dev server
+again or build the image again. Change `VITE_KEYCLOAK_URL` together with `KEYCLOAK_PORT`.
+
+The login flow and the token settings are described in [ADR 13](docs/adr/0013-identity-provider.md), the
+login of the website in [ADR 15](docs/adr/0015-login-and-comments-in-the-website.md).
 
 ## Watch live match events
 
@@ -396,14 +402,14 @@ A user may write 5 comments per minute. After that, the answer is 429, and the h
 seconds to wait. All errors are problem details. Each new or deleted comment is also sent to the Kafka topic
 `comment-events`.
 
-The website has no login yet, and Keycloak gives tokens only to the website. So for now, the tests are the
-easiest way to see a comment being written. With a token, you can also use Swagger UI at
-<http://localhost:8085/swagger-ui.html>. The reasons are in [ADR 14](docs/adr/0014-comment-service.md).
+Keycloak gives tokens only to the website, so [the website](#open-the-website) is the easiest way to write a
+comment. With a token, you can also use Swagger UI at <http://localhost:8085/swagger-ui.html>. The reasons are
+in [ADR 14](docs/adr/0014-comment-service.md).
 
 ## Open the website
 
-You need Node.js 26 or newer. Start the ingestion service, the match service, the prediction service and
-the live gateway first, then the frontend in another terminal:
+You need Node.js 26 or newer. Start the ingestion service, the match service, the prediction service, the
+comment service and the live gateway first, then the frontend in another terminal:
 
 ```bash
 cd frontend
@@ -425,6 +431,13 @@ for the details: the win probability in numbers, the expected final score and ho
 changed over time. Esc closes them, and `/` jumps to the search. Without the prediction service, the page
 works as before and only these parts are missing.
 
+The details also show the comments on the match, newest first. New and deleted ones appear live. To write one,
+click **Sign in**, for example as `fan` with the password `fan_local`. You come back to the same match. You can
+delete your own comments, and an administrator such as `marko` can delete all of them. The menu under your name
+has your Keycloak account and **Sign out**. The tokens are only in memory. After a reload, the page gets new
+ones in the background, as long as Keycloak remembers the login (8 hours). If the login ends while you write,
+the page asks you to sign in again and keeps your text.
+
 The dev server forwards `/api/predictions` to the prediction service on port 8084, `/api/comments` to the
 comment service on port 8085, the rest of `/api` to the match service on port 8082, and `/ws` to the live
 gateway on port 8083.
@@ -438,9 +451,9 @@ gateway on port 8083.
 
 ## Receive live updates
 
-The live gateway pushes every message of `match-events` and `prediction-events` to the connected
-browsers. Start it in another terminal, after the ingestion service and the prediction service, which
-create the topics:
+The live gateway pushes every message of `match-events`, `prediction-events` and `comment-events` to the
+connected browsers. Start it in another terminal, after the ingestion service, the prediction service and
+the comment service, which create the topics:
 
 ```bash
 ./mvnw -pl services/live-gateway spring-boot:run
@@ -455,6 +468,7 @@ Connect a STOMP client, for example `@stomp/stompjs`, to `ws://localhost:8083/ws
 | `/topic/matches/{matchId}` | Updates of one match, for example `/topic/matches/sim:1797723360` |
 | `/topic/predictions/live` | Changed predictions of all live matches |
 | `/topic/predictions/{matchId}` | Changed predictions of one match |
+| `/topic/comments/{matchId}` | New and deleted comments on one match |
 
 Each match update is JSON with the full state to display:
 
@@ -475,10 +489,11 @@ Each match update is JSON with the full state to display:
 ```
 
 A prediction is the unchanged `PredictionEvent` from Kafka, for example with `homeWin`, `draw`,
-`awayWin` and `expectedHomeScore`.
+`awayWin` and `expectedHomeScore`. A comment is the unchanged `CommentEvent`, with the type `COMMENT_CREATED`
+or `COMMENT_DELETED`.
 
-There is no replay: load the current state from the match service and the prediction service first,
-then apply the updates.
+There is no replay: load the current state from the match service, the prediction service and the comment
+service first, then apply the updates.
 Clients can only subscribe. One that sends a message is disconnected.
 
 Only websites listed in `nextresultai.live-gateway.allowed-origins` may connect. The default is

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import com.nextresultai.events.CommentEvent;
+import com.nextresultai.events.CommentEventType;
 import com.nextresultai.events.EventJson;
 import com.nextresultai.events.MatchEvent;
 import com.nextresultai.events.MatchEventType;
@@ -151,6 +153,48 @@ class LiveGatewayIntegrationTest {
     }
 
     @Test
+    void forwardsNewAndDeletedCommentsOnlyToTheSubscribersOfTheMatch() {
+        List<JsonNode> received = subscribeAndWait("/topic/comments/sim:9", "sim:9");
+        received.clear();
+
+        publish(comment("sim:10", 41, "Another match"));
+        publish(comment("sim:9", 42, "What a <b>goal</b>!"));
+        publish(deletedComment("sim:9", 42));
+
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(commentsWithId(42, received)).hasSize(2));
+        // Field names and formats are what the frontend relies on.
+        assertThat(commentsWithId(42, received)).containsExactly(
+                JsonMapper.shared().readTree("""
+                        {"version": 1, "type": "COMMENT_CREATED",
+                         "occurredAt": "2026-12-19T16:07:30Z", "commentId": 42,
+                         "matchId": "sim:9", "authorId": "fan-id", "authorName": "fan",
+                         "text": "What a <b>goal</b>!", "createdAt": "2026-12-19T16:07:30Z"}"""),
+                JsonMapper.shared().readTree("""
+                        {"version": 1, "type": "COMMENT_DELETED",
+                         "occurredAt": "2026-12-19T16:07:30Z", "commentId": 42,
+                         "matchId": "sim:9", "authorId": "fan-id", "authorName": "fan",
+                         "text": null, "createdAt": "2026-12-19T16:07:30Z"}"""));
+        assertThat(commentsWithId(41, received)).isEmpty();
+    }
+
+    @Test
+    void skipsInvalidComments() {
+        List<JsonNode> received = subscribeAndWait("/topic/comments/sim:11", "sim:11");
+        String valid = EventJson.commentToJson(comment("sim:11", 43, "Valid"));
+        String withoutText = valid.replace("\"Valid\"", "null");
+        assertThat(withoutText).isNotEqualTo(valid);
+
+        kafka.send(Topics.COMMENT_EVENTS, "sim:11", "not json").join();
+        kafka.send(Topics.COMMENT_EVENTS, "sim:11", withoutText).join();
+        kafka.send(Topics.COMMENT_EVENTS, "sim:11", null).join();
+        kafka.send(Topics.COMMENT_EVENTS, "sim:11", valid).join();
+
+        await().atMost(TIMEOUT).untilAsserted(() ->
+                assertThat(commentsWithId(43, received)).hasSize(1));
+    }
+
+    @Test
     void disconnectsAClientThatSendsAMessage() throws Exception {
         List<JsonNode> live = subscribeAndWait(LIVE, "sim:102");
         StompSession attacker = connect(ALLOWED_ORIGIN);
@@ -197,9 +241,10 @@ class LiveGatewayIntegrationTest {
             }
         });
         await().atMost(TIMEOUT).pollInterval(Duration.ofMillis(200)).until(() -> {
-            // One of the two reaches the destination, whichever kind it is.
+            // One of the three reaches the destination, whichever kind it is.
             publish(goal(warmUpMatchId, 0, 0));
             publish(prediction(warmUpMatchId, 0.5));
+            publish(comment(warmUpMatchId, 1, "Warm-up"));
             return !received.isEmpty();
         });
         return received;
@@ -211,6 +256,12 @@ class LiveGatewayIntegrationTest {
                 .toList();
     }
 
+    private static List<JsonNode> commentsWithId(long id, List<JsonNode> comments) {
+        return comments.stream()
+                .filter(comment -> comment.path("commentId").asLong() == id)
+                .toList();
+    }
+
     private void publish(MatchEvent event) {
         kafka.send(Topics.MATCH_EVENTS, event.match().matchId(), EventJson.toJson(event)).join();
     }
@@ -218,6 +269,20 @@ class LiveGatewayIntegrationTest {
     private void publish(PredictionEvent event) {
         kafka.send(Topics.PREDICTION_EVENTS, event.matchId(), EventJson.predictionToJson(event))
                 .join();
+    }
+
+    private void publish(CommentEvent event) {
+        kafka.send(Topics.COMMENT_EVENTS, event.matchId(), EventJson.commentToJson(event)).join();
+    }
+
+    private static CommentEvent comment(String matchId, long id, String text) {
+        return new CommentEvent(CommentEvent.CURRENT_VERSION, CommentEventType.COMMENT_CREATED,
+                OCCURRED_AT, id, matchId, "fan-id", "fan", text, OCCURRED_AT);
+    }
+
+    private static CommentEvent deletedComment(String matchId, long id) {
+        return new CommentEvent(CommentEvent.CURRENT_VERSION, CommentEventType.COMMENT_DELETED,
+                OCCURRED_AT, id, matchId, "fan-id", "fan", null, OCCURRED_AT);
     }
 
     private static PredictionEvent prediction(String matchId, double homeWin) {
@@ -249,6 +314,12 @@ class LiveGatewayIntegrationTest {
         @Bean
         NewTopic predictionEventsTopic() {
             return TopicBuilder.name(Topics.PREDICTION_EVENTS).partitions(1).replicas(1).build();
+        }
+
+        /** In production the comment service creates it. */
+        @Bean
+        NewTopic commentEventsTopic() {
+            return TopicBuilder.name(Topics.COMMENT_EVENTS).partitions(1).replicas(1).build();
         }
     }
 }

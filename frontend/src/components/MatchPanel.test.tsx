@@ -28,6 +28,10 @@ async function renderPanel(match: Match, prediction?: Prediction) {
         isModal={false}
         onClose={() => undefined}
         onUpcomingVisible={watch}
+        live={undefined}
+        firstDraft={undefined}
+        onDraft={() => undefined}
+        onSignIn={() => undefined}
       />,
     );
   });
@@ -35,14 +39,13 @@ async function renderPanel(match: Match, prediction?: Prediction) {
 }
 
 function timelineIs(...homeWins: number[]) {
-  fetchMock.mockImplementation(async () =>
-    Response.json(
-      homeWins.map((homeWin, i) => ({
-        ...testPrediction({ probabilities: { homeWin, draw: 0, awayWin: 1 - homeWin } }),
-        occurredAt: `2026-12-21T19:0${i}:00Z`,
-        trigger: i === 0 ? 'MATCH_STARTED' : 'SCORE_CHANGED',
-      })),
-    ),
+  const timeline = homeWins.map((homeWin, i) => ({
+    ...testPrediction({ probabilities: { homeWin, draw: 0, awayWin: 1 - homeWin } }),
+    occurredAt: `2026-12-21T19:0${i}:00Z`,
+    trigger: i === 0 ? 'MATCH_STARTED' : 'SCORE_CHANGED',
+  }));
+  fetchMock.mockImplementation(async (url) =>
+    Response.json(url.startsWith('/api/comments') ? { comments: [], nextCursor: null } : timeline),
   );
 }
 
@@ -65,7 +68,7 @@ test('a finished match shows the chances from the kickoff, not the certain resul
   const match = testMatch({ status: 'FINISHED', homeScore: 1, awayScore: 0, sport: 'BASKETBALL' });
   await renderPanel(match, testPrediction({ occurredAt: '2026-12-21T19:01:00Z' }));
 
-  expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/predictions/sim%3A1/timeline');
+  expect(fetchMock.mock.calls.map(([url]) => url)).toContain('/api/predictions/sim%3A1/timeline');
   expect(screen.getByText('Win probability at kickoff')).toBeDefined();
   expect(chances()).toEqual(['60%ARS', '40%CHE']);
   expect(screen.getByRole('slider')).toBeDefined();

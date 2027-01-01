@@ -65,7 +65,7 @@ The settings inside Docker are environment variables in the Compose file. They r
 `application.yml`, so there is no Docker profile in Spring and no change in the code.
 
 A container starts only when everything it needs is healthy. The ingestion service comes first, because it
-creates the topics. The live gateway waits for the prediction service for the same reason: a Kafka client
+creates the topics. The live gateway waits for the prediction and the comment service for the same reason: a Kafka client
 that does not find a topic looks for it again only after 5 minutes.
 
 The services use the same host ports as with `scripts/dev.sh`, and the same data. Only one ingestion service

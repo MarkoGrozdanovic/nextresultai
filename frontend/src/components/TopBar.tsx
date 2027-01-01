@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type Ref } from 'react';
 import type { Connection } from '../useLiveUpdates';
 import { Icon } from './Icon';
 import { Logo } from './Logo';
+import { UserMenu } from './UserMenu';
 
 interface Props {
   query: string;
@@ -10,6 +11,7 @@ interface Props {
   /** Undefined when the sidebar is always visible. */
   onOpenMenu: (() => void) | undefined;
   menuButton: Ref<HTMLButtonElement>;
+  onSignIn: () => void;
   inert: boolean;
 }
 
@@ -19,7 +21,15 @@ const CONNECTION_LABELS: Record<Connection, string> = {
   reconnecting: 'Reconnecting…',
 };
 
-export function TopBar({ query, onSearch, connection, onOpenMenu, menuButton, inert }: Props) {
+export function TopBar({
+  query,
+  onSearch,
+  connection,
+  onOpenMenu,
+  menuButton,
+  onSignIn,
+  inert,
+}: Props) {
   return (
     <header className="top-bar" inert={inert}>
       {onOpenMenu && (
@@ -46,6 +56,7 @@ export function TopBar({ query, onSearch, connection, onOpenMenu, menuButton, in
         <span className="connection-dot" aria-hidden="true" />
         <span className="tooltip">{CONNECTION_LABELS[connection]}</span>
       </div>
+      <UserMenu onSignIn={onSignIn} />
     </header>
   );
 }
@@ -56,7 +67,8 @@ function SearchField({ query, onSearch }: Pick<Props, 'query' | 'onSearch'>) {
   // The slash key jumps to the search, unless the visitor is typing already.
   useEffect(() => {
     const focusSearch = (event: globalThis.KeyboardEvent) => {
-      if (event.key === '/' && document.activeElement !== input.current) {
+      const isTyping = document.activeElement?.matches('input, textarea');
+      if (event.key === '/' && !isTyping) {
         event.preventDefault();
         input.current?.focus();
       }

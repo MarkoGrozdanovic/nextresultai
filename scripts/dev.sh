@@ -18,14 +18,15 @@ readonly START_TIMEOUT=90
 readonly STOP_TIMEOUT=15
 readonly DOCKER_TIMEOUT=300
 
-# In start order. They are stopped in reverse order.
-readonly SERVICES=(ingestion-service match-service live-gateway prediction-service comment-service frontend)
+# In start order. They are stopped in reverse order. The live gateway comes after the services that
+# create its topics.
+readonly SERVICES=(ingestion-service match-service prediction-service comment-service live-gateway frontend)
 readonly -A PORTS=(
     [ingestion-service]=8081
     [match-service]=8082
-    [live-gateway]=8083
     [prediction-service]=8084
     [comment-service]=8085
+    [live-gateway]=8083
     [frontend]=5173
 )
 

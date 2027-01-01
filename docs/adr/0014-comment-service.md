@@ -1,6 +1,6 @@
 # 14. Comment service
 
-Date: 2027-01-01
+Date: 2027-01-01, updated 2027-01-01 (comments on the website)
 
 ## Status
 
@@ -79,10 +79,10 @@ needs a second process and more code than this service has now.
 - The text of a deleted comment stays in the database, and in Kafka until the topic drops the message. A
   request to erase personal data needs more than this.
 - A removed role or a blocked user can still write until the token expires, at most 5 minutes (ADR 13).
-- A request with an invalid or expired token gets a 401, also for the public list. The frontend must renew
-  the token or leave it out.
+- A request with an invalid or expired token gets a 401, also for the public list. The website reads
+  without one (ADR 15).
 - The public keys are loaded with the first token and kept in memory. If Keycloak is down at that moment,
   requests with a token fail. Reading without a token always works.
 - The list shows the `sub` of each author, so that the website can offer the delete button to the author. It
   is a random id without rights.
-- The live gateway does not forward `comment-events` yet.
+- The live gateway forwards `comment-events` to the browsers (ADR 8).

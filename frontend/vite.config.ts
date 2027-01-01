@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
+  // The .env file in the project root. Only variables with the prefix VITE_ reach the website.
+  envDir: '..',
   server: {
     port: 5173,
     // The live gateway accepts only this origin, so do not move to another port silently.
@@ -21,7 +23,11 @@ export default defineConfig({
     // React Testing Library needs the global afterEach to clean up after each test.
     globals: true,
     // Kickoff times are shown in local time, so the tests need a fixed time zone.
-    env: { TZ: 'Europe/Belgrade' },
+    env: {
+      TZ: 'Europe/Belgrade',
+      VITE_KEYCLOAK_URL: 'https://id.example/realms/test',
+      VITE_KEYCLOAK_CLIENT_ID: 'test-client',
+    },
     // Vitest turns CSS into empty strings by default. The theme test reads this stylesheet as text.
     css: { include: [/src\/index\.css/] },
   },

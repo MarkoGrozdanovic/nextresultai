@@ -4,16 +4,20 @@ import type { LiveMatchUpdate, PredictionEvent } from './api/live';
 import type { Match } from './api/matches';
 import type { Prediction } from './api/predictions';
 import { App } from './App';
+import { startAuth } from './auth';
+import type { PageState } from './pageState';
 import { FakeIntersectionObserver, scrollIntoView, scrollOut } from './testIntersectionObserver';
 import { stubMatchMedia } from './testMatchMedia';
 import { testMatch } from './testMatch';
 import { testPrediction } from './testPrediction';
+import { logIn, UserManager } from './testOidcClient';
 import { Client, connectStomp, disconnectStomp, sendStomp } from './testStompClient';
 import { REFRESH_INTERVAL_MS, RELOAD_INTERVAL_MS } from './useMatches';
 import { COLLECT_MS } from './usePredictions';
 import { DRAWER, FULL_SCREEN_PANEL } from './useMediaQuery';
 
 vi.mock('@stomp/stompjs', () => import('./testStompClient'));
+vi.mock('oidc-client-ts', () => import('./testOidcClient'));
 
 const fetchMock = vi.fn<(url: string) => Promise<Response>>();
 
@@ -47,6 +51,9 @@ function serverHas(today: Match[], predictions: Prediction[] | null) {
   fetchMock.mockImplementation(async (url) => {
     if (url.endsWith('/timeline')) {
       return Response.json([]);
+    }
+    if (url.startsWith('/api/comments')) {
+      return Response.json({ comments: [], nextCursor: null });
     }
     if (url.startsWith('/api/predictions')) {
       const ids = new URL(url, location.href).searchParams.get('matchIds')?.split(',');
@@ -525,5 +532,87 @@ describe('detail panel', () => {
 
     push(liveUpdate({ homeScore: 3 }));
     expect(scoreOf(screen.getByRole('dialog'))).toEqual(['3', '1']);
+  });
+});
+
+describe('login', () => {
+  afterEach(() => act(() => UserManager.instance.removeUser()));
+
+  test('the way to the login page and back keeps what the visitor saw', async () => {
+    serverHasOneLiveMatch();
+    logIn('fan');
+    const { unmount } = render(<App />);
+    await passTime(0);
+    fireEvent.click(liveRow());
+    await act(async () => {
+      await UserManager.instance.removeUser();
+      await startAuth();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to comment' }));
+    const [redirect] = UserManager.instance.signinRedirects as { state: PageState }[];
+    expect(redirect?.state).toMatchObject({ day: 'today', selectedId: 'sim:1' });
+    unmount();
+
+    render(<App initial={redirect?.state} />);
+    await passTime(0);
+    expect(screen.getByRole('dialog', { name: 'Arsenal against Chelsea' })).toBeDefined();
+  });
+
+  test('a comment survives the login page, and does not come back later', async () => {
+    serverHasOneLiveMatch();
+    logIn('fan');
+    const { unmount } = render(<App />);
+    await passTime(0);
+    fireEvent.click(liveRow());
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your comment' }), {
+      target: { value: 'What a goal!' },
+    });
+    await act(async () => UserManager.instance.expire());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in to post' }));
+    const { state } = UserManager.instance.signinRedirects.at(-1) as { state: PageState };
+    unmount();
+
+    logIn('fan');
+    render(<App initial={state} />);
+    await passTime(0);
+    const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your comment' });
+    expect(box().value).toBe('What a goal!');
+
+    // As after posting it.
+    fireEvent.change(box(), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }));
+    fireEvent.click(liveRow());
+    expect(box().value).toBe('');
+  });
+
+  test('a slash in a comment does not jump to the search', async () => {
+    serverHasOneLiveMatch();
+    logIn('fan');
+    render(<App />);
+    await passTime(0);
+    fireEvent.click(liveRow());
+    const box = screen.getByRole('textbox', { name: 'Your comment' });
+
+    box.focus();
+    fireEvent.keyDown(box, { key: '/' });
+
+    expect(document.activeElement).toBe(box);
+  });
+
+  test('live comments arrive on the connection of the scores', async () => {
+    serverHasOneLiveMatch();
+    await renderConnected();
+    fireEvent.click(liveRow());
+    await passTime(0);
+
+    sendStomp(
+      '/topic/comments/sim:1',
+      JSON.stringify({ type: 'COMMENT_CREATED', commentId: 7, authorName: 'fan', text: 'Goal!',
+        matchId: 'sim:1', authorId: 'fan-id', createdAt: '2026-12-21T20:07:00Z' }),
+    );
+
+    expect(screen.getByText('Goal!')).toBeDefined();
   });
 });

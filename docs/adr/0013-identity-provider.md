@@ -1,6 +1,6 @@
 # 13. Keycloak as identity provider
 
-Date: 2027-01-01
+Date: 2027-01-01, updated 2027-01-01 (used by ADR 14 and ADR 15)
 
 ## Status
 
@@ -12,7 +12,8 @@ Users will write comments and get notifications, so the application must know wh
 need an administrator. Passwords, registration and protection against password guessing are easy to get
 wrong, and several services must be able to trust the same login.
 
-This step adds only the identity provider. No service and no page uses it yet.
+This step added only the identity provider. Since then, the comment service (ADR 14) and the website (ADR 15)
+use it.
 
 ## Decision
 
@@ -60,6 +61,7 @@ because the website would handle the password itself. Keycloak redirects only to
 | --- | --- | --- |
 | Access token | 5 minutes | Services do not ask Keycloak, so a stolen token or a removed role stays valid until it expires |
 | SSO session | 8 hours | One login per day. The website gets new access tokens without a new login |
+| Refresh token | works once | A stolen one is noticed when it is used a second time (ADR 15) |
 | `aud` | `nextresultai-api` | Services accept only tokens that are meant for them |
 | Roles | `user` and `admin` only | They are in `realm_access.roles` |
 
@@ -102,7 +104,6 @@ machine. We rejected a list of two accepted issuers, because it weakens the chec
 - A logout does not end an access token. It works for up to 5 more minutes.
 - There is no mail server, so Keycloak does not verify addresses and cannot reset a password.
 - Keycloak needs about 600 MB of memory, and its first start takes about a minute.
-- Before the website uses refresh tokens, we must decide where it keeps them and if each may be used only
-  once.
+- The website keeps its tokens only in memory, and how it renews them is in ADR 15.
 - This is not a production setup. That needs HTTPS, the `start` mode, other passwords, exact redirect
   addresses and no test users.

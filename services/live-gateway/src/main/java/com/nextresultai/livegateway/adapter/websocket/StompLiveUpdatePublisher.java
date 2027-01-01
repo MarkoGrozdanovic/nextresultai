@@ -1,5 +1,6 @@
 package com.nextresultai.livegateway.adapter.websocket;
 
+import com.nextresultai.events.CommentEvent;
 import com.nextresultai.events.EventJson;
 import com.nextresultai.events.PredictionEvent;
 import com.nextresultai.livegateway.application.LiveMatchUpdate;
@@ -14,7 +15,8 @@ import org.springframework.util.MimeTypeUtils;
 
 /**
  * Sends each update to the subscribers of all live matches and to those of the single match.
- * Predictions have their own destinations, so a client can follow the scores without them.
+ * Predictions have their own destinations, so a client can follow the scores without them. Comments
+ * go only to the subscribers of their match, because a page shows those of one match.
  */
 @Component
 class StompLiveUpdatePublisher implements LiveUpdatePublisher {
@@ -24,6 +26,7 @@ class StompLiveUpdatePublisher implements LiveUpdatePublisher {
     private static final String ALL_LIVE_MATCHES = MATCHES + "live";
     private static final String PREDICTIONS = "/topic/predictions/";
     private static final String ALL_LIVE_PREDICTIONS = PREDICTIONS + "live";
+    private static final String COMMENTS = "/topic/comments/";
 
     private final SimpMessagingTemplate messaging;
 
@@ -37,14 +40,22 @@ class StompLiveUpdatePublisher implements LiveUpdatePublisher {
         messaging.convertAndSend(MATCHES + update.matchId(), update);
     }
 
-    /** Written with EventJson, not by the template, so that the format stays the event contract. */
     @Override
     public void publish(PredictionEvent event) {
-        byte[] json = EventJson.predictionToJson(event).getBytes(StandardCharsets.UTF_8);
-        Message<byte[]> message = MessageBuilder.withPayload(json)
-                .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON)
-                .build();
+        Message<byte[]> message = jsonMessage(EventJson.predictionToJson(event));
         messaging.send(ALL_LIVE_PREDICTIONS, message);
         messaging.send(PREDICTIONS + event.matchId(), message);
+    }
+
+    @Override
+    public void publish(CommentEvent event) {
+        messaging.send(COMMENTS + event.matchId(), jsonMessage(EventJson.commentToJson(event)));
+    }
+
+    /** For JSON of EventJson. The template would write it again, in the format of its own mapper. */
+    private static Message<byte[]> jsonMessage(String json) {
+        return MessageBuilder.withPayload(json.getBytes(StandardCharsets.UTF_8))
+                .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON)
+                .build();
     }
 }

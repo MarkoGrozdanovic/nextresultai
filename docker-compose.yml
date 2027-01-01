@@ -277,6 +277,8 @@ services:
         condition: service_healthy
       prediction-service:
         condition: service_healthy
+      comment-service:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8083:8083"
     environment:
@@ -289,6 +291,10 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      # Vite writes these into the files, so a change needs a new build.
+      args:
+        VITE_KEYCLOAK_URL: ${VITE_KEYCLOAK_URL:-http://localhost:${KEYCLOAK_PORT:-18081}/realms/nextresultai}
+        VITE_KEYCLOAK_CLIENT_ID: ${VITE_KEYCLOAK_CLIENT_ID:-nextresultai-frontend}
     depends_on:
       match-service:
         condition: service_healthy

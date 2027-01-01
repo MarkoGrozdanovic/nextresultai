@@ -5,6 +5,7 @@ import static com.nextresultai.livegateway.TestMatchEvents.goal;
 import static com.nextresultai.livegateway.TestMatchEvents.withoutScore;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.nextresultai.events.CommentEvent;
 import com.nextresultai.events.MatchEventType;
 import com.nextresultai.events.MatchStatus;
 import com.nextresultai.events.PredictionEvent;
@@ -26,6 +27,11 @@ class BroadcastMatchEventTest {
 
                 @Override
                 public void publish(PredictionEvent event) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
+                public void publish(CommentEvent event) {
                     throw new UnsupportedOperationException();
                 }
             });

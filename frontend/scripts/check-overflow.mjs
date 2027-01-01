@@ -19,6 +19,8 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.locator('.match-button').first().waitFor();
+    // Until then, a hidden frame of the login is outside the screen.
+    await page.locator('.user-button:not(.is-checking)').waitFor();
     await check(page, width, 'list');
     await page.getByRole('button', { name: 'Open menu' }).click();
     await check(page, width, 'drawer');

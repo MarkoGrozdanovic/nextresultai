@@ -7,6 +7,9 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=cache,id=nextresultai-npm,target=/root/.npm npm ci --no-audit --no-fund
 COPY frontend/ ./
+# The address of Keycloak for the browser. Vite writes both values into the files.
+ARG VITE_KEYCLOAK_URL=http://localhost:18081/realms/nextresultai
+ARG VITE_KEYCLOAK_CLIENT_ID=nextresultai-frontend
 RUN npm run build
 
 # Runs as the user "nginx" (101) and not as root, so it listens on 8080 instead of 80.
